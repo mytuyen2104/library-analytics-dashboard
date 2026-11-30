@@ -1,6 +1,7 @@
-
 import React, { useState } from 'react';
 import '../styles/Login.css';
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 export default function Login({ onLoginSuccess }) {
   const [username, setUsername] = useState('');
@@ -14,7 +15,7 @@ export default function Login({ onLoginSuccess }) {
     setMessage('');
 
     try {
-      const res = await fetch('https://api.dashboardg4.click/api/auth/login', {
+      const res = await fetch(`${API_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
@@ -23,7 +24,8 @@ export default function Login({ onLoginSuccess }) {
       const data = await res.json();
 
       if (res.ok && data.success) {
-        localStorage.setItem('isAdminLoggedIn', 'true');
+        // Lưu theo phiên (tắt trình duyệt hoặc tắt máy sẽ tự động đăng xuất)
+        sessionStorage.setItem('isAdminLoggedIn', 'true');
         onLoginSuccess();
       } else {
         setMessage(data.message || 'Đăng nhập thất bại!');
@@ -38,7 +40,6 @@ export default function Login({ onLoginSuccess }) {
   return (
     <div className="login-page">
       <div className="login-card">
-
         {/* HEADER */}
         <div className="login-heading">
           <div className="login-brand">
@@ -63,7 +64,6 @@ export default function Login({ onLoginSuccess }) {
 
         {/* LOGIN FORM */}
         <form onSubmit={handleLogin} className="login-form">
-
           <div className="login-form-group">
             <label htmlFor="username">Tên đăng nhập</label>
 
@@ -99,7 +99,6 @@ export default function Login({ onLoginSuccess }) {
           >
             {loading ? 'Đang kiểm tra...' : 'Đăng nhập'}
           </button>
-
         </form>
 
         {/* FOOTER */}
@@ -107,7 +106,6 @@ export default function Login({ onLoginSuccess }) {
           <span>BY HỌC KỲ DOANH NGHIỆP - NHÓM 4</span>
           <p>UTH Library Analytics Dashboard</p>
         </div>
-
       </div>
     </div>
   );

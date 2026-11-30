@@ -340,7 +340,6 @@ export default function ReaderManagement() {
             >
               <option value="Sinh viên">Sinh viên</option>
               <option value="Giảng viên">Giảng viên</option>
-              <option value="Cán bộ nhân viên">Cán bộ nhân viên</option>
             </select>
           </div>
 
@@ -393,7 +392,6 @@ export default function ReaderManagement() {
                 <option value="">Tất cả đối tượng</option>
                 <option value="Sinh viên">Sinh viên</option>
                 <option value="Giảng viên">Giảng viên</option>
-                <option value="Cán bộ nhân viên">Cán bộ nhân viên</option>
               </select>
             </div>
 
@@ -725,7 +723,6 @@ export default function ReaderManagement() {
                   >
                     <option value="Sinh viên">Sinh viên</option>
                     <option value="Giảng viên">Giảng viên</option>
-                    <option value="Cán bộ nhân viên">Cán bộ nhân viên</option>
                   </select>
                 </div>
                 <div>

@@ -161,7 +161,6 @@ export default function LoanManagement() {
               >
                 <option value="Sinh viên">Sinh viên</option>
                 <option value="Giảng viên">Giảng viên</option>
-                <option value="Học viên cao học">Nhân viên thư viện</option>
               </select>
             </div>
 

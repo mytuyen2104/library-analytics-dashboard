@@ -18,6 +18,10 @@ export default function InventoryManagement() {
     NamXuatBan: 2025,
   });
 
+  // State cho khung chi tiết tồn kho & sách đang cho mượn
+  const [selectedStockDetail, setSelectedStockDetail] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
   const fetchBooks = async (keyword = '') => {
     try {
       const res = await fetch(`${API_URL}/sach?search=${encodeURIComponent(keyword)}`);
@@ -51,6 +55,31 @@ export default function InventoryManagement() {
     fetchBooks();
     fetchHistory();
   }, []);
+
+  const handleOpenStockDetail = async (book) => {
+    setLoadingDetail(true);
+    setSelectedStockDetail({
+      book,
+      soBanTrongKho: Number(book.SoBanHienCo || 0),
+      soBanDangMuon: 0,
+      tongSoBan: Number(book.SoBanHienCo || 0),
+      activeLoans: [],
+    });
+
+    try {
+      const res = await fetch(`${API_URL}/sach/${book.MaSach}/chi-tiet-kho`);
+      const data = await res.json();
+      if (res.ok) {
+        setSelectedStockDetail(data);
+      } else {
+        alert(data.error || 'Không thể tải chi tiết tồn kho!');
+      }
+    } catch (err) {
+      alert('Lỗi kết nối máy chủ khi tải chi tiết kho!');
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
 
   const recordLocalBackup = (entry) => {
     const current = JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '[]');
@@ -124,32 +153,39 @@ export default function InventoryManagement() {
 
   const handleAddNewBook = async (e) => {
     e.preventDefault();
-    const res = await fetch(`${API_URL}/sach`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newBook),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      recordLocalBackup({
-        id: Date.now(),
-        thoiGian: new Date().toLocaleString('vi-VN'),
-        loaiHanhDong: 'Thêm đầu sách mới',
-        maSach: data.MaSach || 'Mới',
-        tenSach: newBook.TenSach,
-        soLuongThem: Number(newBook.SoBanHienCo),
-        tonSauNhap: Number(newBook.SoBanHienCo),
+    try {
+      const res = await fetch(`${API_URL}/sach`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newBook),
       });
-      alert('Đã thêm đầu sách mới vào kho!');
-      setNewBook({
-        TenSach: '',
-        TacGia: '',
-        TheLoai: 'Công nghệ thông tin',
-        SoBanHienCo: 10,
-        NamXuatBan: 2025,
-      });
-      fetchBooks(search);
-      fetchHistory();
+      const data = await res.json();
+
+      if (res.ok) {
+        recordLocalBackup({
+          id: Date.now(),
+          thoiGian: new Date().toLocaleString('vi-VN'),
+          loaiHanhDong: 'Thêm đầu sách mới',
+          maSach: data.MaSach || 'Mới',
+          tenSach: newBook.TenSach,
+          soLuongThem: Number(newBook.SoBanHienCo),
+          tonSauNhap: Number(newBook.SoBanHienCo),
+        });
+        alert(data.message || 'Đã thêm đầu sách mới vào kho!');
+        setNewBook({
+          TenSach: '',
+          TacGia: '',
+          TheLoai: 'Công nghệ thông tin',
+          SoBanHienCo: 10,
+          NamXuatBan: 2025,
+        });
+        fetchBooks(search);
+        fetchHistory();
+      } else {
+        alert(data.error || 'Không thể thêm đầu sách này!');
+      }
+    } catch (err) {
+      alert('Lỗi kết nối máy chủ khi thêm sách!');
     }
   };
 
@@ -178,11 +214,35 @@ export default function InventoryManagement() {
     }
   };
 
-  // Thống kê số lượng sách theo mức tồn kho
+  const handleDeleteBook = async (book) => {
+    if (
+      !window.confirm(
+        `Bạn có chắc chắn muốn xóa đầu sách "${book.TenSach}" (${book.MaSach}) khỏi kho không?`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_URL}/sach/${book.MaSach}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        alert(data.message || `Đã xóa đầu sách ${book.MaSach} thành công!`);
+        fetchBooks(search);
+      } else {
+        alert(data.error || 'Không thể xóa đầu sách này!');
+      }
+    } catch (err) {
+      alert('Lỗi kết nối máy chủ khi xóa sách!');
+    }
+  };
+
   const countOut = books.filter((b) => Number(b.SoBanHienCo) === 0).length;
   const countUnder10 = books.filter((b) => Number(b.SoBanHienCo) < 10).length;
 
-  // Lọc danh sách sách theo bộ lọc tồn kho & xếp cuốn ít nhất lên đầu khi lọc
   const displayedBooks = books
     .filter((b) => {
       const qty = Number(b.SoBanHienCo);
@@ -404,7 +464,7 @@ export default function InventoryManagement() {
                 <th>Thể loại</th>
                 <th>Năm XB</th>
                 <th>Tồn kho hiện có</th>
-                <th>Cập nhật kho</th>
+                <th>Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -425,18 +485,38 @@ export default function InventoryManagement() {
                     <td>{b.TheLoai}</td>
                     <td>{b.NamXuatBan || '—'}</td>
                     <td>
-                      <span className={getStockBadgeClass(b.SoBanHienCo)}>
-                        {Number(b.SoBanHienCo) === 0 ? '0 quyển (Hết)' : `${b.SoBanHienCo} quyển`}
-                      </span>
-                    </td>
-                    <td>
                       <button
                         type="button"
-                        onClick={() => handleRestock(b)}
-                        className="inv-btn-restock"
+                        onClick={() => handleOpenStockDetail(b)}
+                        title="Bấm để xem chi tiết số sách trong kho và đang cho mượn"
+                        className={getStockBadgeClass(b.SoBanHienCo)}
+                        style={{
+                          border: 'none',
+                          cursor: 'pointer',
+                          textDecoration: 'underline',
+                          textUnderlineOffset: '2px',
+                        }}
                       >
-                        + Nhập thêm
+                        {Number(b.SoBanHienCo) === 0 ? '0 quyển (Hết)' : `${b.SoBanHienCo} quyển`}
                       </button>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleRestock(b)}
+                          className="inv-btn-restock"
+                        >
+                          + Nhập thêm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBook(b)}
+                          className="inv-history-delete-btn"
+                        >
+                          Xóa
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -445,6 +525,199 @@ export default function InventoryManagement() {
           </table>
         </div>
       </div>
+
+      {/* Modal chi tiết tồn kho & danh sách phiếu đang cho mượn */}
+      {selectedStockDetail && (
+        <div
+          onClick={() => setSelectedStockDetail(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '820px',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+              padding: '24px',
+              boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
+            }}
+          >
+            {/* Header Modal */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                borderBottom: '1px solid #e2e8f0',
+                paddingBottom: '14px',
+                marginBottom: '18px',
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, color: '#085750', fontSize: '18px' }}>
+                  Chi Tiết Tình Trạng Sách: {selectedStockDetail.book.TenSach}
+                </h3>
+                <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
+                  Mã sách: <strong>{selectedStockDetail.book.MaSach}</strong> • Tác giả:{' '}
+                  <strong>{selectedStockDetail.book.TacGia || 'Chưa cập nhật'}</strong> • Năm XB:{' '}
+                  <strong>{selectedStockDetail.book.NamXuatBan || '—'}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedStockDetail(null)}
+                style={{
+                  border: 'none',
+                  background: '#f1f5f9',
+                  color: '#334155',
+                  borderRadius: '8px',
+                  padding: '6px 12px',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                }}
+              >
+                Đóng ✕
+              </button>
+            </div>
+
+            {/* 3 Thẻ tóm tắt số lượng */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: '12px',
+                marginBottom: '20px',
+              }}
+            >
+              <div
+                style={{
+                  background: '#EAF7F6',
+                  border: '1px solid #bce3df',
+                  borderRadius: '10px',
+                  padding: '14px 16px',
+                }}
+              >
+                <div style={{ fontSize: '12px', color: '#085750', fontWeight: 600 }}>
+                  SỐ SÁCH TRONG KHO
+                </div>
+                <div style={{ fontSize: '22px', fontWeight: 700, color: '#085750', marginTop: '4px' }}>
+                  {selectedStockDetail.soBanTrongKho} quyển
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: '#fef3c7',
+                  border: '1px solid #fde68a',
+                  borderRadius: '10px',
+                  padding: '14px 16px',
+                }}
+              >
+                <div style={{ fontSize: '12px', color: '#92400e', fontWeight: 600 }}>
+                  ĐANG CHO MƯỢN
+                </div>
+                <div style={{ fontSize: '22px', fontWeight: 700, color: '#b45309', marginTop: '4px' }}>
+                  {selectedStockDetail.soBanDangMuon} quyển
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '14px 16px',
+                }}
+              >
+                <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>
+                  TỔNG SỐ BẢN SỞ HỮU
+                </div>
+                <div style={{ fontSize: '22px', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                  {selectedStockDetail.tongSoBan} quyển
+                </div>
+              </div>
+            </div>
+
+            {/* Bảng chi tiết các phiếu đang mượn */}
+            <h4 style={{ margin: '0 0 10px', fontSize: '15px', color: '#1e293b' }}>
+              Danh sách các bản đang được mượn ({selectedStockDetail.activeLoans.length})
+            </h4>
+
+            {loadingDetail ? (
+              <p style={{ color: '#64748b', fontSize: '14px' }}>Đang tải dữ liệu mượn trả...</p>
+            ) : selectedStockDetail.activeLoans.length === 0 ? (
+              <div
+                style={{
+                  background: '#f8fafc',
+                  borderRadius: '8px',
+                  padding: '16px',
+                  textAlign: 'center',
+                  color: '#64748b',
+                  fontSize: '14px',
+                }}
+              >
+                Hiện không có bản nào của đầu sách này đang được cho mượn (100% nằm trong kho).
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13.5px' }}>
+                  <thead>
+                    <tr style={{ background: '#f1f5f9', color: '#334155', textAlign: 'left' }}>
+                      <th style={{ padding: '10px 12px' }}>Mã Phiếu</th>
+                      <th style={{ padding: '10px 12px' }}>Tên Sách</th>
+                      <th style={{ padding: '10px 12px' }}>Độc Giả Mượn</th>
+                      <th style={{ padding: '10px 12px' }}>Ngày Mượn</th>
+                      <th style={{ padding: '10px 12px' }}>Hạn Trả</th>
+                      <th style={{ padding: '10px 12px' }}>Trạng Thái</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedStockDetail.activeLoans.map((loan) => (
+                      <tr key={loan.MaMuon} style={{ borderTop: '1px solid #e2e8f0' }}>
+                        <td style={{ padding: '10px 12px', fontWeight: 600 }}>{loan.MaMuon}</td>
+                        <td style={{ padding: '10px 12px', fontWeight: 600 }}>{loan.TenSach}</td>
+                        <td style={{ padding: '10px 12px' }}>
+                          <strong>{loan.MaDocGia}</strong>
+                          {loan.HoTen ? ` - ${loan.HoTen}` : ''}
+                        </td>
+                        <td style={{ padding: '10px 12px' }}>{loan.NgayMuon}</td>
+                        <td style={{ padding: '10px 12px' }}>{loan.HanTra}</td>
+                        <td style={{ padding: '10px 12px' }}>
+                          <span
+                            style={{
+                              padding: '3px 10px',
+                              borderRadius: '999px',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              backgroundColor:
+                                loan.TrangThai === 'Quá hạn' ? '#fee2e2' : '#fef3c7',
+                              color: loan.TrangThai === 'Quá hạn' ? '#dc2626' : '#b45309',
+                            }}
+                          >
+                            {loan.TrangThai}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

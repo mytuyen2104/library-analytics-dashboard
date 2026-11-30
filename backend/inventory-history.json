@@ -1,5 +1,14 @@
 [
   {
+    "id": 1796001535839,
+    "thoiGian": "08:18:55 30/11/2026",
+    "loaiHanhDong": "Thêm đầu sách mới",
+    "maSach": "S0124",
+    "tenSach": "Điện toán đám mây",
+    "soLuongThem": 10,
+    "tonSauNhap": 10
+  },
+  {
     "id": 1795276049828,
     "thoiGian": "22:47:29 21/11/2026",
     "loaiHanhDong": "Nhập bổ sung kho",
