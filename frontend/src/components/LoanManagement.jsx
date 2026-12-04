@@ -3,6 +3,14 @@ import '../styles/LoanManagement.css';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
+function addDaysToDateStr(dateStr, daysToAdd) {
+  const base = dateStr ? new Date(`${dateStr}T00:00:00`) : new Date();
+  if (Number.isNaN(base.getTime())) return dateStr || '';
+  const next = new Date(base);
+  next.setDate(next.getDate() + Number(daysToAdd || 0));
+  return next.toISOString().split('T')[0];
+}
+
 export default function LoanManagement() {
   const [books, setBooks] = useState([]);
   const [readers, setReaders] = useState([]);
@@ -10,7 +18,13 @@ export default function LoanManagement() {
   const [searchReturn, setSearchReturn] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'UNRETURNED' | 'RETURNED'
   const [createdReceipt, setCreatedReceipt] = useState(null);
+  const [extensionNotice, setExtensionNotice] = useState(null);
   const [message, setMessage] = useState('');
+
+  // Modal gia hạn
+  const [extendingLoan, setExtendingLoan] = useState(null);
+  const [extensionDays, setExtensionDays] = useState(15);
+  const [submittingExtend, setSubmittingExtend] = useState(false);
 
   const [form, setForm] = useState({
     MaDocGia: '',
@@ -108,7 +122,64 @@ export default function LoanManagement() {
     fetchData(searchReturn);
   };
 
-  // Lọc danh sách phiếu theo trạng thái Đã trả / Chưa trả
+  const handleOpenExtendModal = (loan) => {
+    if (Number(loan.SoLanGiaHan || 0) >= 1) {
+      alert(`Phiếu mượn ${loan.MaMuon} đã được gia hạn 1 lần. Mỗi lượt mượn chỉ được gia hạn tối đa 1 lần!`);
+      return;
+    }
+
+    const matchedReader = readers.find(
+      (r) => r.MaDocGia?.toLowerCase() === loan.MaDocGia?.toLowerCase()
+    );
+    const matchedBook = books.find(
+      (b) => b.MaSach?.toLowerCase() === loan.MaSach?.toLowerCase()
+    );
+
+    setExtendingLoan({
+      ...loan,
+      HoTen: loan.HoTen || matchedReader?.HoTen || 'Chưa cập nhật',
+      Email: loan.Email || matchedReader?.Email || 'Chưa có email',
+      TacGia: loan.TacGia || matchedBook?.TacGia || 'Chưa cập nhật',
+      TheLoai: loan.TheLoai || matchedBook?.TheLoai || 'Chưa cập nhật',
+    });
+    setExtensionDays(15);
+  };
+
+  const handleConfirmExtend = async (e) => {
+    e.preventDefault();
+    if (!extendingLoan) return;
+
+    const days = Number(extensionDays);
+    if (!Number.isInteger(days) || days < 1 || days > 30) {
+      alert('Số ngày gia hạn chỉ được phép từ 1 đến tối đa 30 ngày!');
+      return;
+    }
+
+    setSubmittingExtend(true);
+    try {
+      const res = await fetch(`${API_URL}/muon-tra/${extendingLoan.MaMuon}/gia-han`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ soNgayGiaHan: days }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        alert(data.error || 'Không thể gia hạn phiếu mượn này!');
+        return;
+      }
+
+      setExtensionNotice(data.extensionSummary);
+      setMessage(data.message);
+      setExtendingLoan(null);
+      await fetchData(searchReturn);
+    } catch (err) {
+      alert('Lỗi kết nối máy chủ khi gia hạn phiếu mượn!');
+    } finally {
+      setSubmittingExtend(false);
+    }
+  };
+
   const filteredLoans = loans.filter((item) => {
     if (statusFilter === 'RETURNED') return item.TrangThai === 'Đã trả';
     if (statusFilter === 'UNRETURNED') return item.TrangThai !== 'Đã trả';
@@ -118,11 +189,61 @@ export default function LoanManagement() {
   const countReturned = loans.filter((item) => item.TrangThai === 'Đã trả').length;
   const countUnreturned = loans.filter((item) => item.TrangThai !== 'Đã trả').length;
 
+  const previewStartDate = extendingLoan?.NgayTra || '';
+  const previewEndDate = extendingLoan
+    ? addDaysToDateStr(previewStartDate, Math.min(Math.max(Number(extensionDays) || 0, 0), 30))
+    : '';
+
   return (
     <div className="loan-management">
       {message && (
         <div className="loan-message">
           {message}
+        </div>
+      )}
+
+      {extensionNotice && (
+        <div
+          style={{
+            background: '#ecfdf5',
+            border: '1px solid #6ee7b7',
+            borderRadius: '10px',
+            padding: '14px 18px',
+            marginBottom: '16px',
+            color: '#065f46',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+            <strong>Thông Báo Gia Hạn Phiếu Mượn ({extensionNotice.MaMuon}) — {extensionNotice.SoLanGiaHan || 1}/1 lần</strong>
+            <button
+              type="button"
+              onClick={() => setExtensionNotice(null)}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: '#065f46',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Đóng ✕
+            </button>
+          </div>
+          <div style={{ fontSize: '13.5px', lineHeight: 1.6 }}>
+            <div><strong>Sách:</strong> {extensionNotice.MaSach} - {extensionNotice.TenSach}</div>
+            <div>
+              <strong>Người mượn:</strong> {extensionNotice.MaDocGia}
+              {extensionNotice.HoTen && extensionNotice.HoTen !== 'Chưa cập nhật' ? ` (${extensionNotice.HoTen})` : ''} • {extensionNotice.LoaiDocGia}
+            </div>
+            <div>
+              <strong>Số ngày gia hạn:</strong> {extensionNotice.soNgayGiaHan} ngày •{' '}
+              <strong>Ngày bắt đầu:</strong> {extensionNotice.ngayBatDau} •{' '}
+              <strong>Ngày kết thúc:</strong> {extensionNotice.ngayKetThuc}
+            </div>
+            <div style={{ marginTop: '4px', color: '#047857' }}>
+              <strong>Email:</strong> {extensionNotice.emailStatusText}
+            </div>
+          </div>
         </div>
       )}
 
@@ -204,7 +325,7 @@ export default function LoanManagement() {
                 />
               </div>
             </div>
- 
+
             <button type="submit" className="loan-submit-btn">
               Tạo Phiếu Mượn
             </button>
@@ -228,7 +349,6 @@ export default function LoanManagement() {
             2. Trả Sách (Nhập Mã độc giả / Mã phiếu / Tên sách)
           </h3>
 
-          {/* Thanh tìm kiếm + Bộ lọc trạng thái */}
           <div className="loan-toolbar">
             <input
               type="text"
@@ -300,12 +420,26 @@ export default function LoanManagement() {
                     </td>
                     <td>
                       {item.TrangThai !== 'Đã trả' ? (
-                        <button
-                          onClick={() => handleReturnBook(item.MaMuon)}
-                          className="loan-return-btn"
-                        >
-                          Trả sách
-                        </button>
+                        <div className="loan-action-group">
+                          <button
+                            type="button"
+                            onClick={() => handleReturnBook(item.MaMuon)}
+                            className="loan-return-btn"
+                          >
+                            Trả sách
+                          </button>
+                          {Number(item.SoLanGiaHan || 0) < 1 ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenExtendModal(item)}
+                              className="loan-extend-btn"
+                            >
+                              Gia hạn
+                            </button>
+                          ) : (
+                            <span className="loan-returned-date">Đã gia hạn</span>
+                          )}
+                        </div>
                       ) : (
                         <span className="loan-returned-date">
                           Đã trả ({item.NgayTra})
@@ -319,6 +453,171 @@ export default function LoanManagement() {
           </div>
         </div>
       </div>
+
+      {/* Modal Gia Hạn Phiếu Mượn (1 lần / lượt mượn, tối đa 30 ngày) */}
+      {extendingLoan && (
+        <div
+          onClick={() => !submittingExtend && setExtendingLoan(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '520px',
+              padding: '24px',
+              boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderBottom: '1px solid #e2e8f0',
+                paddingBottom: '12px',
+                marginBottom: '14px',
+              }}
+            >
+              <h3 style={{ margin: 0, color: '#085750', fontSize: '18px' }}>
+                Gia Hạn Phiếu Mượn ({extendingLoan.MaMuon})
+              </h3>
+              <button
+                type="button"
+                disabled={submittingExtend}
+                onClick={() => setExtendingLoan(null)}
+                style={{
+                  border: 'none',
+                  background: '#f1f5f9',
+                  color: '#334155',
+                  borderRadius: '8px',
+                  padding: '6px 12px',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div
+              style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '12px 14px',
+                marginBottom: '14px',
+                fontSize: '13.5px',
+                lineHeight: 1.6,
+              }}
+            >
+              <div><strong>Tên sách:</strong> {extendingLoan.TenSach} ({extendingLoan.MaSach})</div>
+              <div><strong>Tác giả / Thể loại:</strong> {extendingLoan.TacGia} • {extendingLoan.TheLoai}</div>
+              <div>
+                <strong>Người mượn:</strong> {extendingLoan.MaDocGia}
+                {extendingLoan.HoTen && extendingLoan.HoTen !== 'Chưa cập nhật' ? ` - ${extendingLoan.HoTen}` : ''} ({extendingLoan.LoaiDocGia})
+              </div>
+              <div><strong>Email thông báo:</strong> {extendingLoan.Email}</div>
+              <div>
+                <strong>Ngày mượn:</strong> {extendingLoan.NgayMuon} • <strong>Hạn hiện tại:</strong> {extendingLoan.NgayTra} •{' '}
+                <strong>Quyền gia hạn:</strong> 0/1 lần
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmExtend} style={{ display: 'grid', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px', color: '#1e293b' }}>
+                  Số ngày gia hạn thêm (Tối đa 30 ngày, chỉ áp dụng 1 lần) *
+                </label>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap' }}>
+                  {[7, 15, 30].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setExtensionDays(preset)}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        border: Number(extensionDays) === preset ? '1px solid #085750' : '1px solid #cbd5e1',
+                        background: Number(extensionDays) === preset ? '#EAF7F6' : '#ffffff',
+                        color: Number(extensionDays) === preset ? '#085750' : '#334155',
+                        fontWeight: 600,
+                        fontSize: '12.5px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      +{preset} ngày
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min="1"
+                  max="30"
+                  required
+                  className="loan-input"
+                  style={{ width: '100%' }}
+                  value={extensionDays}
+                  onChange={(e) => setExtensionDays(e.target.value)}
+                />
+              </div>
+
+              <div
+                style={{
+                  background: '#EAF7F6',
+                  border: '1px solid #bce3df',
+                  borderRadius: '8px',
+                  padding: '10px 12px',
+                  fontSize: '13px',
+                  color: '#085750',
+                }}
+              >
+                <div><strong>Số ngày gia hạn:</strong> {Number(extensionDays) || 0} ngày</div>
+                <div><strong>Ngày bắt đầu:</strong> {previewStartDate}</div>
+                <div><strong>Ngày kết thúc:</strong> {previewEndDate}</div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                <button
+                  type="button"
+                  disabled={submittingExtend}
+                  onClick={() => setExtendingLoan(null)}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#334155',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingExtend}
+                  className="loan-submit-btn"
+                  style={{ width: 'auto', padding: '8px 18px', margin: 0 }}
+                >
+                  {submittingExtend ? 'Đang gia hạn...' : 'Xác nhận gia hạn'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

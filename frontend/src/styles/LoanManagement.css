@@ -9,7 +9,6 @@
   box-sizing: border-box;
   color: #0B6E67;
   font-family: 'Roboto', sans-serif;
-
 }
 
 .loan-management *,
@@ -37,7 +36,6 @@
   align-items: start;
   width: calc(100% + 10px);
   min-height: calc(100% + 10px);
-
 }
 
 /* Khung nội dung */
@@ -46,7 +44,6 @@
   background: #ffffff;
   padding: 24px;
   border-radius: 16px;
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
   border: 1px solid #e2e8f0;
   color: #1e293b;
   box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.25);
@@ -128,7 +125,6 @@
   font-size: 14px;
   transition: background 0.2s ease, transform 0.2s ease;
   box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.25);
-
 }
 
 .loan-submit-btn:hover {
@@ -137,6 +133,7 @@
 
 .loan-submit-btn:active,
 .loan-return-btn:active,
+.loan-extend-btn:active,
 .loan-filter-btn:active {
   transform: scale(0.98);
 }
@@ -189,7 +186,6 @@
   font-size: 13px;
   font-weight: 600;
   transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
-
 }
 
 /* Bộ lọc tất cả */
@@ -202,7 +198,6 @@
   background: #085750;
   color: #f8fafc;
   box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.25);
-
 }
 
 /* Bộ lọc chưa trả */
@@ -216,7 +211,6 @@
   background: #065f46;
   color: #ffffff;
   box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.25);
-
 }
 
 /* Bộ lọc đã trả */
@@ -230,7 +224,6 @@
   background: #065f46;
   color: #ffffff;
   box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.25);
-
 }
 
 /* Bảng mượn trả */
@@ -251,7 +244,7 @@
 /* Cố định độ rộng từng cột */
 .loan-table th:nth-child(1),
 .loan-table td:nth-child(1) {
-  width: 12%;
+  width: 11%;
 }
 
 .loan-table th:nth-child(2),
@@ -261,7 +254,7 @@
 
 .loan-table th:nth-child(3),
 .loan-table td:nth-child(3) {
-  width: 30%;
+  width: 26%;
 }
 
 .loan-table th:nth-child(4),
@@ -271,12 +264,12 @@
 
 .loan-table th:nth-child(5),
 .loan-table td:nth-child(5) {
-  width: 13%;
+  width: 14%;
 }
 
 .loan-table th:nth-child(6),
 .loan-table td:nth-child(6) {
-  width: 17%;
+  width: 21%;
 }
 
 /* Header */
@@ -284,7 +277,6 @@
   position: sticky;
   top: 0;
   z-index: 2;
-
 }
 
 .loan-table th {
@@ -298,22 +290,20 @@
   color: #0B6E67;
   background: #EAF7F6;
   white-space: nowrap;
-
 }
 
 /* Nội dung */
 .loan-table td {
-  padding: 12px 8px;
+  padding: 12px 6px;
   border-bottom: 1px solid #0B6E67;
   vertical-align: middle;
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: center;
-  vertical-align: middle;
 }
 
-table th:nth-child(3),
-table td:nth-child(3) {
+.loan-table th:nth-child(3),
+.loan-table td:nth-child(3) {
   text-align: left;
 }
 
@@ -341,24 +331,32 @@ table td:nth-child(3) {
 .loan-status.returned {
   background: #065f46;
   color: #fff;
-
 }
 
 .loan-status.unreturned {
   border: 1px solid #065f46;
-
   background: #f8fafc;
   color: #065f46;
 }
 
+/* Cụm nút thao tác nằm ngang */
+.loan-action-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
 /* Nút trả sách */
 .loan-return-btn {
-  padding: 6px 12px;
+  padding: 6px 10px;
   background: #05A300;
   color: #fff;
   border: none;
   border-radius: 6px;
   cursor: pointer;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
   transition: background 0.2s ease, transform 0.2s ease;
@@ -366,6 +364,25 @@ table td:nth-child(3) {
 
 .loan-return-btn:hover {
   background: #16877F;
+}
+
+/* Nút gia hạn */
+.loan-extend-btn {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #085750;
+  background: #f0fdfa;
+  color: #085750;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.loan-extend-btn:hover {
+  background: #085750;
+  color: #ffffff;
 }
 
 .loan-returned-date {
@@ -413,6 +430,6 @@ table td:nth-child(3) {
   }
 
   .loan-table {
-    min-width: 720px;
+    min-width: 760px;
   }
 }
