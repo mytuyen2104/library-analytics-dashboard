@@ -198,6 +198,60 @@ router.put('/:maSach/nhap-kho', async (req, res) => {
   }
 });
 
+// Cập nhật thông tin metadata đầu sách (không ghi đè trực tiếp SoBanHienCo)
+router.put('/:maSach', async (req, res) => {
+  try {
+    const { maSach } = req.params;
+    const { TenSach, TacGia, TheLoai, NamXuatBan } = req.body;
+    const pool = await getPool();
+
+    const cleanTenSach = (TenSach || '').trim();
+    const cleanTacGia = (TacGia || '').trim();
+    const cleanTheLoai = (TheLoai || '').trim();
+    const cleanNamXB =
+      NamXuatBan === '' || NamXuatBan === null || NamXuatBan === undefined
+        ? null
+        : Number(NamXuatBan);
+
+    if (!cleanTenSach) {
+      return res.status(400).json({ error: 'Vui lòng nhập tên sách!' });
+    }
+    if (!cleanTheLoai) {
+      return res.status(400).json({ error: 'Vui lòng chọn hoặc nhập thể loại!' });
+    }
+    if (cleanNamXB !== null && (Number.isNaN(cleanNamXB) || cleanNamXB < 1000 || cleanNamXB > 2100)) {
+      return res.status(400).json({ error: 'Năm xuất bản không hợp lệ!' });
+    }
+
+    const checkBook = await pool.request()
+      .input('MaSach', sql.VarChar(10), maSach)
+      .query(`SELECT MaSach FROM dbo.Sach WHERE MaSach = @MaSach`);
+
+    if (checkBook.recordset.length === 0) {
+      return res.status(404).json({ error: `Không tìm thấy đầu sách có mã ${maSach}!` });
+    }
+
+    await pool.request()
+      .input('MaSach', sql.VarChar(10), maSach)
+      .input('TenSach', sql.NVarChar(255), cleanTenSach)
+      .input('TacGia', sql.NVarChar(150), cleanTacGia || null)
+      .input('TheLoai', sql.NVarChar(100), cleanTheLoai)
+      .input('NamXuatBan', sql.Int, cleanNamXB)
+      .query(`
+        UPDATE dbo.Sach
+        SET TenSach = @TenSach,
+            TacGia = @TacGia,
+            TheLoai = @TheLoai,
+            NamXuatBan = @NamXuatBan
+        WHERE MaSach = @MaSach
+      `);
+
+    res.json({ message: `Đã cập nhật thông tin đầu sách ${maSach} thành công!` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Xóa toàn bộ lịch sử nhập kho (đặt trước route /:maSach để không bị bắt nhầm)
 router.delete('/lich-su', (req, res) => {
   try {

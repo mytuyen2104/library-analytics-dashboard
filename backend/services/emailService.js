@@ -65,8 +65,8 @@ async function sendReaderWelcomeEmail({ Email, MaDocGia, HoTen, MaSV_NV, LoaiDoc
 
           <div style="background: #EAF7F6; border-left: 4px solid #16877F; padding: 12px 14px; border-radius: 6px; font-size: 13px; color: #085750;">
             <strong>Quy định mượn trả tài liệu:</strong><br/>
-            - Thời hạn mượn tiêu chuẩn là <strong>60 ngày</strong> kể từ ngày mượn.<br/>
-            - Độc giả có tài liệu quá hạn chưa trả sẽ tạm khóa quyền mượn sách mới cho đến khi hoàn trả.
+- Thời hạn mượn tiêu chuẩn là <strong>60 ngày</strong> kể từ ngày mượn.<br/>
+- Độc giả có tài liệu quá hạn chưa trả sẽ tạm khóa quyền mượn sách mới cho đến khi hoàn trả.
           </div>
         </div>
 
@@ -175,8 +175,8 @@ async function sendBorrowReceiptEmail({
 
           <div style="margin-top: 16px; background: #EAF7F6; border-left: 4px solid #16877F; padding: 12px 14px; border-radius: 6px; font-size: 13px; color: #085750;">
             <strong>Lưu ý từ Thư viện UTH:</strong><br/>
-            - Vui lòng hoàn trả sách trước hoặc đúng ngày <strong>${HanTra}</strong> (thời hạn 60 ngày).<br/>
-            - Nếu quá hạn chưa trả, tài khoản độc giả sẽ bị <strong>tạm khóa quyền mượn sách mới</strong>.
+- Vui lòng hoàn trả sách trước hoặc đúng ngày <strong>${HanTra}</strong> (thời hạn 60 ngày).<br/>
+- Nếu quá hạn chưa trả, tài khoản độc giả sẽ bị <strong>tạm khóa quyền mượn sách mới</strong>.
           </div>
         </div>
 
@@ -393,10 +393,119 @@ async function sendDueReminderEmail({ reader, activeLoans }) {
   return hasOverdue;
 }
 
+// 5. Email xác nhận gia hạn phiếu mượn (1 lần / lượt mượn, tối đa 30 ngày)
+async function sendExtensionReceiptEmail({
+  Email,
+  MaMuon,
+  MaDocGia,
+  HoTen,
+  MaSV_NV,
+  LoaiDocGia,
+  MaSach,
+  TenSach,
+  TacGia,
+  TheLoai,
+  soNgayGiaHan,
+  ngayBatDau,
+  ngayKetThuc,
+}) {
+  if (!mailTransporter) {
+    throw new Error('Hệ thống chưa cấu hình MAIL_USER / MAIL_PASS trong file .env!');
+  }
+  if (!Email || !isValidEmail(Email)) {
+    throw new Error(`Địa chỉ email độc giả không hợp lệ hoặc trống (${Email || 'không có'})`);
+  }
+
+  const mailOptions = {
+    from: `"Trung Tâm Thông Tin - Thư Viện UTH" <${process.env.MAIL_USER}>`,
+    to: Email.trim(),
+    subject: `[Thư viện UTH] Xác nhận gia hạn phiếu mượn ${MaMuon} (+${soNgayGiaHan} ngày)`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 580px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <div style="background: #085750; color: #ffffff; padding: 20px 24px;">
+          <h2 style="margin: 0; font-size: 18px;">TRUNG TÂM THÔNG TIN - THƯ VIỆN UTH</h2>
+          <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Biên nhận điện tử xác nhận gia hạn tài liệu</p>
+        </div>
+
+        <div style="padding: 24px; color: #1e293b; line-height: 1.6;">
+          <p>Xin chào <strong>${HoTen || 'Quý độc giả'}</strong>,</p>
+          <p>Hệ thống thư viện xác nhận phiếu mượn của bạn đã được <strong>gia hạn thành công</strong> (1/1 lần gia hạn cho phép). Chi tiết như sau:</p>
+
+          <h4 style="margin: 18px 0 8px; color: #085750; font-size: 14px; text-transform: uppercase;">1. Thông tin độc giả</h4>
+          <table style="width: 100%; border-collapse: collapse; background: #f8fafc; border-radius: 8px;">
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b; width: 42%;">Mã thẻ độc giả:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: bold; color: #085750;">${MaDocGia}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Họ và tên:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 600;">${HoTen || 'Chưa cập nhật'}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Mã SV / Mã NV:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0;">${MaSV_NV || 'Chưa cập nhật'}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; color: #64748b;">Đối tượng độc giả:</td>
+              <td style="padding: 9px 14px;">${LoaiDocGia || 'Độc giả'}</td>
+            </tr>
+          </table>
+
+          <h4 style="margin: 18px 0 8px; color: #085750; font-size: 14px; text-transform: uppercase;">2. Thông tin gia hạn tài liệu</h4>
+          <table style="width: 100%; border-collapse: collapse; background: #f8fafc; border-radius: 8px;">
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b; width: 42%;">Mã phiếu mượn:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: bold; color: #085750; font-size: 15px;">${MaMuon}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Mã sách:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 600;">${MaSach}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Tên sách:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 600; color: #0f172a;">${TenSach}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Tác giả / Thể loại:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0;">${TacGia || 'Đang cập nhật'} — ${TheLoai || ''}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Số ngày gia hạn:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 700; color: #085750;">${soNgayGiaHan} ngày (1/1 lần)</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Ngày bắt đầu gia hạn:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 600;">${ngayBatDau}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; color: #64748b;">Ngày kết thúc (Hạn trả mới):</td>
+              <td style="padding: 9px 14px; font-weight: 700; color: #b91c1c;">${ngayKetThuc}</td>
+            </tr>
+          </table>
+
+          <div style="margin-top: 16px; background: #EAF7F6; border-left: 4px solid #16877F; padding: 12px 14px; border-radius: 6px; font-size: 13px; color: #085750;">
+            <strong>Lưu ý từ Thư viện UTH:</strong><br/>
+- Mỗi lượt mượn chỉ được gia hạn <strong>1 lần</strong> (tối đa 30 ngày).<br/>
+- Vui lòng hoàn trả tài liệu trước hoặc đúng ngày kết thúc <strong>${ngayKetThuc}</strong>.
+          </div>
+        </div>
+
+        <div style="background: #f1f5f9; padding: 12px 24px; text-align: center; font-size: 12px; color: #64748b;">
+          Email này được gửi tự động từ Hệ thống Quản lý Thư viện UTH - Nhóm 4.
+        </div>
+      </div>
+    `,
+  };
+
+  await mailTransporter.sendMail(mailOptions);
+  console.log(`✅ Đã gửi email gia hạn phiếu (${MaMuon}) tới ${Email}`);
+}
+
 module.exports = {
   isValidEmail,
   sendReaderWelcomeEmail,
   sendBorrowReceiptEmail,
   sendReturnReceiptEmail,
   sendDueReminderEmail,
+  sendExtensionReceiptEmail,
 };

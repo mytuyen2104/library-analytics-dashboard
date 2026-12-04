@@ -2,7 +2,11 @@ const express = require('express');
 const router = express.Router();
 const { sql, getPool } = require('../config/db');
 const { generateNextId, syncOverdueLoans } = require('../utils/helpers');
-const { sendBorrowReceiptEmail, sendReturnReceiptEmail } = require('../services/emailService');
+const {
+  sendBorrowReceiptEmail,
+  sendReturnReceiptEmail,
+  sendExtensionReceiptEmail,
+} = require('../services/emailService');
 
 // Lấy danh sách phiếu mượn trả
 router.get('/', async (req, res) => {
@@ -15,8 +19,9 @@ router.get('/', async (req, res) => {
       .input('search', sql.NVarChar, `%${search}%`)
       .query(`
         SELECT 
-          m.MaMuon, m.MaSach, s.TenSach, 
-          m.MaDocGia, d.LoaiDocGia,
+          m.MaMuon, m.MaSach, s.TenSach, s.TacGia, s.TheLoai,
+          m.MaDocGia, d.HoTen, d.Email, d.LoaiDocGia,
+          ISNULL(m.SoLanGiaHan, 0) AS SoLanGiaHan,
           CONVERT(varchar(10), m.NgayMuon, 23) AS NgayMuon,
           CONVERT(varchar(10), ISNULL(m.NgayTra, DATEADD(DAY, 60, m.NgayMuon)), 23) AS NgayTra,
           CASE 
@@ -30,6 +35,7 @@ router.get('/', async (req, res) => {
         WHERE m.MaDocGia LIKE @search 
            OR m.MaMuon LIKE @search 
            OR s.TenSach LIKE @search
+           OR ISNULL(d.HoTen, N'') LIKE @search
         ORDER BY m.NgayMuon DESC, m.MaMuon DESC
       `);
     res.json(result.recordset);
@@ -51,7 +57,6 @@ router.post('/', async (req, res) => {
 
     const finalMaDocGia = MaDocGia.trim().toUpperCase();
 
-    // 1. Kiểm tra độc giả có phiếu mượn nào quá hạn 60 ngày chưa trả không
     const overdueRes = await new sql.Request(transaction)
       .input('MaDocGia', sql.VarChar(10), finalMaDocGia)
       .query(`
@@ -74,7 +79,6 @@ router.post('/', async (req, res) => {
       );
     }
 
-    // 2. Kiểm tra tồn kho sách
     const sachRes = await new sql.Request(transaction)
       .input('MaSach', sql.VarChar(10), MaSach)
       .query(`SELECT SoBanHienCo, TenSach, TacGia, TheLoai FROM dbo.Sach WHERE MaSach = @MaSach`);
@@ -84,7 +88,6 @@ router.post('/', async (req, res) => {
 
     const bookInfo = sachRes.recordset[0];
 
-    // 3. Kiểm tra / tạo độc giả nếu chưa có
     const dgRes = await new sql.Request(transaction)
       .input('MaDocGia', sql.VarChar(10), finalMaDocGia)
       .query(`SELECT MaDocGia, HoTen, MaSV_NV, Email, LoaiDocGia FROM dbo.DocGia WHERE MaDocGia = @MaDocGia`);
@@ -111,16 +114,15 @@ router.post('/', async (req, res) => {
     const maMuon = await generateNextId(pool, 'MuonTra', 'MaMuon', 'M');
     const finalNgayMuon = NgayMuon || new Date().toISOString().split('T')[0];
 
-    // 4. Lưu phiếu mượn kèm NgayTra = NgayMuon + 60 ngày và TrangThai = N'Chưa trả'
     const insertRes = await new sql.Request(transaction)
       .input('MaMuon', sql.VarChar(10), maMuon)
       .input('MaSach', sql.VarChar(10), MaSach)
       .input('MaDocGia', sql.VarChar(10), finalMaDocGia)
       .input('NgayMuon', sql.Date, finalNgayMuon)
       .query(`
-        INSERT INTO dbo.MuonTra (MaMuon, MaSach, MaDocGia, NgayMuon, NgayTra, TrangThai)
+        INSERT INTO dbo.MuonTra (MaMuon, MaSach, MaDocGia, NgayMuon, NgayTra, TrangThai, SoLanGiaHan)
         OUTPUT CONVERT(varchar(10), inserted.NgayTra, 23) AS HanTraStr
-        VALUES (@MaMuon, @MaSach, @MaDocGia, @NgayMuon, DATEADD(DAY, 60, @NgayMuon), N'Chưa trả')
+        VALUES (@MaMuon, @MaSach, @MaDocGia, @NgayMuon, DATEADD(DAY, 60, @NgayMuon), N'Chưa trả', 0)
       `);
 
     const finalHanTra = insertRes.recordset[0]?.HanTraStr || finalNgayMuon;
@@ -131,8 +133,8 @@ router.post('/', async (req, res) => {
 
     await transaction.commit();
 
-    if (readerInfo.Email?.trim()) {
-      sendBorrowReceiptEmail({
+    if (readerInfo.Email?.trim() && typeof sendBorrowReceiptEmail === 'function') {
+      await sendBorrowReceiptEmail({
         Email: readerInfo.Email.trim(),
         MaMuon: maMuon,
         MaDocGia: finalMaDocGia,
@@ -161,6 +163,7 @@ router.post('/', async (req, res) => {
         NgayMuon: finalNgayMuon,
         NgayTra: finalHanTra,
         TrangThai: 'Chưa trả',
+        SoLanGiaHan: 0,
       },
     });
   } catch (err) {
@@ -215,8 +218,8 @@ router.put('/:maMuon/tra-sach', async (req, res) => {
 
     await transaction.commit();
 
-    if (phieu.Email?.trim()) {
-      sendReturnReceiptEmail({
+    if (phieu.Email?.trim() && typeof sendReturnReceiptEmail === 'function') {
+      await sendReturnReceiptEmail({
         Email: phieu.Email.trim(),
         MaMuon: phieu.MaMuon,
         MaDocGia: phieu.MaDocGia,
@@ -240,6 +243,125 @@ router.put('/:maMuon/tra-sach', async (req, res) => {
   } catch (err) {
     await transaction.rollback();
     res.status(400).json({ error: err.message });
+  }
+});
+
+// Gia hạn phiếu mượn: CHỈ CHO PHÉP 1 LẦN / 1 LƯỢT MƯỢN (tối đa 30 ngày, gửi email qua sendExtensionReceiptEmail)
+router.put('/:maMuon/gia-han', async (req, res) => {
+  const { maMuon } = req.params;
+  const soNgayGiaHan = Number(req.body?.soNgayGiaHan);
+
+  if (!Number.isInteger(soNgayGiaHan) || soNgayGiaHan < 1 || soNgayGiaHan > 30) {
+    return res.status(400).json({ error: 'Số ngày gia hạn phải là số nguyên từ 1 đến tối đa 30 ngày!' });
+  }
+
+  const pool = await getPool();
+  await syncOverdueLoans(pool);
+
+  try {
+    const phieuRes = await pool.request()
+      .input('MaMuon', sql.VarChar(10), maMuon)
+      .query(`
+        SELECT 
+          m.MaMuon, m.MaSach, m.MaDocGia, m.TrangThai,
+          ISNULL(m.SoLanGiaHan, 0) AS SoLanGiaHan,
+          CONVERT(varchar(10), m.NgayMuon, 23) AS NgayMuonStr,
+          CONVERT(varchar(10), ISNULL(m.NgayTra, DATEADD(DAY, 60, m.NgayMuon)), 23) AS HanTraCuStr,
+          s.TenSach, s.TacGia, s.TheLoai,
+          d.HoTen, d.MaSV_NV, d.Email, d.LoaiDocGia
+        FROM dbo.MuonTra m
+        JOIN dbo.Sach s ON m.MaSach = s.MaSach
+        LEFT JOIN dbo.DocGia d ON m.MaDocGia = d.MaDocGia
+        WHERE m.MaMuon = @MaMuon
+      `);
+
+    if (phieuRes.recordset.length === 0) {
+      return res.status(404).json({ error: 'Không tìm thấy phiếu mượn!' });
+    }
+
+    const phieu = phieuRes.recordset[0];
+    if (phieu.TrangThai === 'Đã trả') {
+      return res.status(400).json({ error: 'Phiếu mượn đã trả không thể gia hạn!' });
+    }
+    if (Number(phieu.SoLanGiaHan || 0) >= 1) {
+      return res.status(400).json({
+        error: `Phiếu mượn ${phieu.MaMuon} đã được gia hạn 1 lần trước đó. Mỗi lượt mượn chỉ được gia hạn tối đa 1 lần!`,
+      });
+    }
+
+    const updateRes = await pool.request()
+      .input('MaMuon', sql.VarChar(10), maMuon)
+      .input('SoNgayGiaHan', sql.Int, soNgayGiaHan)
+      .query(`
+        UPDATE dbo.MuonTra
+        SET NgayTra = DATEADD(DAY, @SoNgayGiaHan, ISNULL(NgayTra, DATEADD(DAY, 60, NgayMuon))),
+            SoLanGiaHan = ISNULL(SoLanGiaHan, 0) + 1,
+            TrangThai = CASE
+              WHEN DATEADD(DAY, @SoNgayGiaHan, ISNULL(NgayTra, DATEADD(DAY, 60, NgayMuon))) >= CAST(GETDATE() AS DATE)
+              THEN N'Đang mượn'
+              ELSE TrangThai
+            END
+        OUTPUT 
+          CONVERT(varchar(10), inserted.NgayTra, 23) AS HanTraMoiStr,
+          inserted.TrangThai AS TrangThaiMoi,
+          inserted.SoLanGiaHan AS SoLanGiaHanMoi
+        WHERE MaMuon = @MaMuon
+      `);
+
+    const ngayBatDau = phieu.HanTraCuStr;
+    const ngayKetThuc = updateRes.recordset[0]?.HanTraMoiStr;
+    const trangThaiMoi = updateRes.recordset[0]?.TrangThaiMoi || phieu.TrangThai;
+    const soLanGiaHanMoi = Number(updateRes.recordset[0]?.SoLanGiaHanMoi ?? 1);
+
+    let emailStatusText = 'Độc giả chưa cập nhật email nên chưa gửi mail tự động.';
+    if (phieu.Email?.trim()) {
+      try {
+        await sendExtensionReceiptEmail({
+          Email: phieu.Email.trim(),
+          MaMuon: phieu.MaMuon,
+          MaDocGia: phieu.MaDocGia,
+          HoTen: phieu.HoTen,
+          MaSV_NV: phieu.MaSV_NV,
+          LoaiDocGia: phieu.LoaiDocGia,
+          MaSach: phieu.MaSach,
+          TenSach: phieu.TenSach,
+          TacGia: phieu.TacGia,
+          TheLoai: phieu.TheLoai,
+          soNgayGiaHan,
+          ngayBatDau,
+          ngayKetThuc,
+        });
+        emailStatusText = `Đã gửi thông báo gia hạn tới email ${phieu.Email.trim()}.`;
+      } catch (mailErr) {
+        console.error('❌ Lỗi gửi email gia hạn:', mailErr);
+        emailStatusText = `Đã gia hạn thành công nhưng gửi email chưa thành công: ${mailErr.message}`;
+      }
+    }
+
+    const extensionSummary = {
+      MaMuon: phieu.MaMuon,
+      MaSach: phieu.MaSach,
+      TenSach: phieu.TenSach,
+      TacGia: phieu.TacGia,
+      TheLoai: phieu.TheLoai,
+      MaDocGia: phieu.MaDocGia,
+      HoTen: phieu.HoTen,
+      LoaiDocGia: phieu.LoaiDocGia,
+      Email: phieu.Email || null,
+      soNgayGiaHan,
+      ngayBatDau,
+      ngayKetThuc,
+      SoLanGiaHan: soLanGiaHanMoi,
+      TrangThai: trangThaiMoi,
+      emailStatusText,
+    };
+
+    res.json({
+      message: `Gia hạn phiếu ${phieu.MaMuon} thành công (${soLanGiaHanMoi}/1 lần): thêm ${soNgayGiaHan} ngày, từ ngày ${ngayBatDau} đến ngày ${ngayKetThuc}. ${emailStatusText}`,
+      extensionSummary,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 

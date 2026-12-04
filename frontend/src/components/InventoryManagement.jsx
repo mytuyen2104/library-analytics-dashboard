@@ -4,6 +4,17 @@ import '../styles/InventoryManagement.css';
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const LOCAL_HISTORY_KEY = 'library_inventory_history_backup';
 
+const STANDARD_CATEGORIES = [
+  'Công nghệ (Khoa học ứng dụng)',
+  'Địa lý và lịch sử',
+  'Khoa học tự nhiên và toán học',
+  'Khoa học xã hội',
+  'Nghệ thuật, mỹ thuật và trang trí',
+  'Ngôn ngữ',
+  'Triết học và tâm lý học',
+  'Văn học và tu từ văn học',
+];
+
 export default function InventoryManagement() {
   const [books, setBooks] = useState([]);
   const [history, setHistory] = useState([]);
@@ -13,10 +24,20 @@ export default function InventoryManagement() {
   const [newBook, setNewBook] = useState({
     TenSach: '',
     TacGia: '',
-    TheLoai: 'Công nghệ thông tin',
+    TheLoai: STANDARD_CATEGORIES[0],
     SoBanHienCo: 10,
     NamXuatBan: 2025,
   });
+
+  // State cho modal Sửa thông tin đầu sách
+  const [editingBook, setEditingBook] = useState(null);
+  const [editForm, setEditForm] = useState({
+    TenSach: '',
+    TacGia: '',
+    TheLoai: STANDARD_CATEGORIES[0],
+    NamXuatBan: '',
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // State cho khung chi tiết tồn kho & sách đang cho mượn
   const [selectedStockDetail, setSelectedStockDetail] = useState(null);
@@ -55,6 +76,45 @@ export default function InventoryManagement() {
     fetchBooks();
     fetchHistory();
   }, []);
+
+  const handleOpenEditModal = (book) => {
+    setEditingBook(book);
+    setEditForm({
+      TenSach: book.TenSach || '',
+      TacGia: book.TacGia || '',
+      TheLoai: STANDARD_CATEGORIES.includes(book.TheLoai)
+        ? book.TheLoai
+        : book.TheLoai || STANDARD_CATEGORIES[0],
+      NamXuatBan: book.NamXuatBan ?? '',
+    });
+  };
+
+  const handleSaveEditBook = async (e) => {
+    e.preventDefault();
+    if (!editingBook) return;
+
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`${API_URL}/sach/${editingBook.MaSach}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editForm),
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        alert(data.message || `Đã cập nhật đầu sách ${editingBook.MaSach} thành công!`);
+        setEditingBook(null);
+        await fetchBooks(search);
+      } else {
+        alert(data.error || 'Không thể cập nhật đầu sách này!');
+      }
+    } catch (err) {
+      alert('Lỗi kết nối máy chủ khi cập nhật thông tin sách!');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const handleOpenStockDetail = async (book) => {
     setLoadingDetail(true);
@@ -175,7 +235,7 @@ export default function InventoryManagement() {
         setNewBook({
           TenSach: '',
           TacGia: '',
-          TheLoai: 'Công nghệ thông tin',
+          TheLoai: STANDARD_CATEGORIES[0],
           SoBanHienCo: 10,
           NamXuatBan: 2025,
         });
@@ -281,13 +341,18 @@ export default function InventoryManagement() {
             value={newBook.TacGia}
             onChange={(e) => setNewBook({ ...newBook, TacGia: e.target.value })}
           />
-          <input
+          <select
             required
             className="inv-input"
-            placeholder="Thể loại..."
             value={newBook.TheLoai}
             onChange={(e) => setNewBook({ ...newBook, TheLoai: e.target.value })}
-          />
+          >
+            {STANDARD_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
           <input
             required
             type="number"
@@ -501,13 +566,29 @@ export default function InventoryManagement() {
                       </button>
                     </td>
                     <td>
-                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           onClick={() => handleRestock(b)}
                           className="inv-btn-restock"
                         >
                           + Nhập thêm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditModal(b)}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '6px',
+                            border: '1px solid #0f766e',
+                            background: '#f0fdfa',
+                            color: '#0f766e',
+                            fontWeight: 600,
+                            fontSize: '12.5px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Sửa
                         </button>
                         <button
                           type="button"
@@ -525,6 +606,161 @@ export default function InventoryManagement() {
           </table>
         </div>
       </div>
+
+      {/* Modal Sửa thông tin đầu sách */}
+      {editingBook && (
+        <div
+          onClick={() => !savingEdit && setEditingBook(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '540px',
+              padding: '24px',
+              boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderBottom: '1px solid #e2e8f0',
+                paddingBottom: '12px',
+                marginBottom: '16px',
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, color: '#085750', fontSize: '18px' }}>
+                  Sửa Thông Tin Đầu Sách ({editingBook.MaSach})
+                </h3>
+                <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#64748b' }}>
+                  Tồn kho hiện tại ({editingBook.SoBanHienCo} quyển) được giữ nguyên để đảm bảo khớp lịch sử nhập & mượn trả.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => setEditingBook(null)}
+                style={{
+                  border: 'none',
+                  background: '#f1f5f9',
+                  color: '#334155',
+                  borderRadius: '8px',
+                  padding: '6px 12px',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditBook} style={{ display: 'grid', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#1e293b' }}>
+                  Tên sách *
+                </label>
+                <input
+                  required
+                  className="inv-input"
+                  style={{ width: '100%' }}
+                  value={editForm.TenSach}
+                  onChange={(e) => setEditForm({ ...editForm, TenSach: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#1e293b' }}>
+                  Tác giả
+                </label>
+                <input
+                  className="inv-input"
+                  style={{ width: '100%' }}
+                  value={editForm.TacGia}
+                  onChange={(e) => setEditForm({ ...editForm, TacGia: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#1e293b' }}>
+                  Thể loại *
+                </label>
+                <select
+                  required
+                  className="inv-input"
+                  style={{ width: '100%' }}
+                  value={editForm.TheLoai}
+                  onChange={(e) => setEditForm({ ...editForm, TheLoai: e.target.value })}
+                >
+                  {!STANDARD_CATEGORIES.includes(editForm.TheLoai) && editForm.TheLoai && (
+                    <option value={editForm.TheLoai}>{editForm.TheLoai}</option>
+                  )}
+                  {STANDARD_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px', color: '#1e293b' }}>
+                  Năm xuất bản
+                </label>
+                <input
+                  type="number"
+                  min="1000"
+                  max="2100"
+                  className="inv-input"
+                  style={{ width: '100%' }}
+                  value={editForm.NamXuatBan}
+                  onChange={(e) => setEditForm({ ...editForm, NamXuatBan: e.target.value })}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={() => setEditingBook(null)}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#334155',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="inv-btn-add"
+                >
+                  {savingEdit ? 'Đang lưu...' : 'Lưu thay đổi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal chi tiết tồn kho & danh sách phiếu đang cho mượn */}
       {selectedStockDetail && (
