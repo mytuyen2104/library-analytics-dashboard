@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import '../styles/OverdueViolationsPage.css';
 
+const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const TRIMMED_API_URL = String(RAW_API_URL).trim().replace(/\/+$/, '');
+const API_URL = TRIMMED_API_URL.endsWith('/api')
+  ? TRIMMED_API_URL
+  : `${TRIMMED_API_URL}/api`;
+
 const STATUS_FILTER_OPTIONS = [
   'Tất cả',
   'Chưa liên hệ',
@@ -43,7 +49,7 @@ const escapeHtmlCell = (v) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 
-export default function OverdueViolationsPage({ apiBaseUrl = '' }) {
+export default function OverdueViolationsPage() {
   const pageRef = useRef(null);
   const [items, setItems] = useState([]);
   const [blockedReaders, setBlockedReaders] = useState([]);
@@ -76,7 +82,7 @@ export default function OverdueViolationsPage({ apiBaseUrl = '' }) {
         trangThai: nextStatus,
         q: nextKeyword.trim(),
       });
-      const url = `${apiBaseUrl}/api/qua-han?${params.toString()}`;
+      const url = `${API_URL}/qua-han?${params.toString()}`;
       const res = await fetch(url);
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Lỗi tải dữ liệu quá hạn');
@@ -110,7 +116,7 @@ export default function OverdueViolationsPage({ apiBaseUrl = '' }) {
         q: q.trim(),
         month: m || 'all',
       });
-      const res = await fetch(`${apiBaseUrl}/api/qua-han/lich-su?${params.toString()}`);
+      const res = await fetch(`${API_URL}/qua-han/lich-su?${params.toString()}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Lỗi tải lịch sử');
 
@@ -130,7 +136,7 @@ export default function OverdueViolationsPage({ apiBaseUrl = '' }) {
 
   useEffect(() => {
     fetchOverdue('Tất cả', '');
-  }, [apiBaseUrl]);
+  }, []);
 
   useEffect(() => {
     if (feedback.text && pageRef.current) {
@@ -213,7 +219,7 @@ export default function OverdueViolationsPage({ apiBaseUrl = '' }) {
   const handleDeleteHistoryItem = async (id) => {
     if (!window.confirm('Bạn có chắc muốn xóa bản ghi lịch sử này?')) return;
     try {
-      const res = await fetch(`${apiBaseUrl}/api/qua-han/lich-su/${id}`, {
+      const res = await fetch(`${API_URL}/qua-han/lich-su/${id}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -238,7 +244,7 @@ export default function OverdueViolationsPage({ apiBaseUrl = '' }) {
       const query = deleteAll
         ? '?all=true'
         : `?month=${encodeURIComponent(historyMonth)}`;
-      const res = await fetch(`${apiBaseUrl}/api/qua-han/lich-su${query}`, {
+      const res = await fetch(`${API_URL}/qua-han/lich-su${query}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -269,7 +275,7 @@ export default function OverdueViolationsPage({ apiBaseUrl = '' }) {
   const handleSaveRow = async (maMuon) => {
     const current = edits[maMuon] || { trangThaiXuLy: 'Chưa liên hệ', ghiChu: '' };
     try {
-      const res = await fetch(`${apiBaseUrl}/api/qua-han/${encodeURIComponent(maMuon)}`, {
+      const res = await fetch(`${API_URL}/qua-han/${encodeURIComponent(maMuon)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(current),

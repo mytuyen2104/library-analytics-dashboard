@@ -12,7 +12,10 @@ import ChatWidget from "../components/ChatWidget.jsx";
 
 import "../styles/Management.css";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || "";
+
+const rawApi = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+const trimmedApi = String(rawApi).trim().replace(/\/+$/, "");
+const API_BASE_URL = trimmedApi.endsWith("/api") ? trimmedApi : `${trimmedApi}/api`;
 
 const TABS_DATA = [
   {

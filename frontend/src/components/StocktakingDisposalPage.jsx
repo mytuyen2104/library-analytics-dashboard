@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import '../styles/StocktakingDisposalPage.css';
 
+const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const TRIMMED_API_URL = String(RAW_API_URL).trim().replace(/\/+$/, '');
+const API_URL = TRIMMED_API_URL.endsWith('/api')
+  ? TRIMMED_API_URL
+  : `${TRIMMED_API_URL}/api`;
+
 const STORAGE_KEY = 'lib_stocktaking_fallback_v1';
 
 const DEFAULT_CATEGORIES = [
@@ -85,7 +91,7 @@ const getCycleLabel = (log) => {
   return `Kiểm kê kỳ ${ym}`;
 };
 
-export default function StocktakingDisposalPage({ apiBaseUrl = '' }) {
+export default function StocktakingDisposalPage() {
   const [categories, setCategories] = useState([]);
   const [disposalLogs, setDisposalLogs] = useState([]);
   const [selectedCycle, setSelectedCycle] = useState('all');
@@ -126,7 +132,7 @@ export default function StocktakingDisposalPage({ apiBaseUrl = '' }) {
     setLoading(true);
     if (!keepFeedback) setFeedback({ type: '', text: '' });
     try {
-      const res = await fetch(`${apiBaseUrl}/api/kiem-ke`);
+      const res = await fetch(`${API_URL}/kiem-ke`);
       const text = await res.text();
       let data;
       try {
@@ -174,7 +180,7 @@ export default function StocktakingDisposalPage({ apiBaseUrl = '' }) {
     setFeedback({ type: '', text: '' });
 
     try {
-      const res = await fetch(`${apiBaseUrl}/api/kiem-ke/thanh-ly`, {
+      const res = await fetch(`${API_URL}/kiem-ke/thanh-ly`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -330,7 +336,7 @@ export default function StocktakingDisposalPage({ apiBaseUrl = '' }) {
   const handleDeleteLog = async (id) => {
     if (!window.confirm('Xóa bản ghi chi tiết này khỏi kỳ?')) return;
     try {
-      await fetch(`${apiBaseUrl}/api/kiem-ke/lich-su/${id}`, { method: 'DELETE' });
+      await fetch(`${API_URL}/kiem-ke/lich-su/${id}`, { method: 'DELETE' });
     } catch {}
     const nextLogs = disposalLogs.filter((l) => l.Id !== id);
     const local = readLocal();
@@ -352,7 +358,7 @@ export default function StocktakingDisposalPage({ apiBaseUrl = '' }) {
 
     try {
       const q = deleteAll ? '?all=true' : `?ky=${encodeURIComponent(cycleToDelete)}`;
-      await fetch(`${apiBaseUrl}/api/kiem-ke/lich-su${q}`, { method: 'DELETE' });
+      await fetch(`${API_URL}/kiem-ke/lich-su${q}`, { method: 'DELETE' });
     } catch {}
 
     const nextLogs = deleteAll
