@@ -17,7 +17,6 @@ const groups = [
     links: [
       { to: '/overview', label: 'Tổng quan', icon: LayoutDashboard },
       { to: '/borrowing', label: 'Thống kê lượt mượn', icon: BookOpen },
-      { to: '/electronic-access', label: 'Truy cập điện tử', icon: Database },
       { to: '/demand-analysis', label: 'Phân tích nhu cầu', icon: ChartNoAxesCombined },
     ],
   },

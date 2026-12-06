@@ -9,12 +9,10 @@ import Header from '../components/Header.jsx';
 import Sidebar from '../components/Sidebar.jsx';
 import Overview from '../components/Overview.jsx';
 import Borrowing from '../components/Borrowing.jsx';
-import ElectronicAccess from '../components/ElectronicAccess.jsx';
 import DemandAnalysis from '../components/DemandAnalysis.jsx';
 import Acquisition from '../components/Acquisition.jsx';
 import LogDetails from '../components/LogDetails.jsx';
 import ChatWidget from '../components/ChatWidget.jsx';
-
 
 export default function Home({ onLogout }) {
   const dashboardRef = useRef(null);

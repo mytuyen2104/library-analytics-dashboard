@@ -9,7 +9,6 @@ const kpis = [
   { title: "Tổng bản sách", url: `${base}02644f07-fc4f-4706-a701-76eccea8fcd6` },
   { title: "Tổng độc giả", url: `${base}fb5426e9-524d-4549-898e-14bd028ada77` },
   { title: "Tổng lượt mượn", url: `${base}7287d835-cfe8-4a44-bb22-6aa4fb2f8422` },
-  { title: "Tổng truy cập số", url: `${base}6314695d-6f48-4a92-856d-a6e64b84c6f3` },
 ];
 
 const charts = [
