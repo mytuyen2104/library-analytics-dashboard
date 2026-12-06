@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import '../styles/OverdueViolationsPage.css';
 
+const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const TRIMMED_API_URL = String(RAW_API_URL).trim().replace(/\/+$/, '');
+const API_URL = TRIMMED_API_URL.endsWith('/api')
+  ? TRIMMED_API_URL
+  : `${TRIMMED_API_URL}/api`;
+
 const FILTER_STATUSES = ['Tất cả', 'Chờ xử lý', 'Sẵn sàng nhận', 'Đã hoàn tất', 'Đã hủy'];
 const EDIT_STATUSES = ['Chờ xử lý', 'Sẵn sàng nhận', 'Đã hoàn tất', 'Đã hủy'];
 
@@ -26,7 +32,7 @@ const escapeHtmlCell = (v) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 
-export default function ReservationsPage({ apiBaseUrl = '' }) {
+export default function ReservationsPage() {
   const [items, setItems] = useState([]);
   const [maSach, setMaSach] = useState('');
   const [maDocGia, setMaDocGia] = useState('');
@@ -58,7 +64,7 @@ export default function ReservationsPage({ apiBaseUrl = '' }) {
         trangThai: nextStatus,
         q: nextKeyword.trim(),
       });
-      const res = await fetch(`${apiBaseUrl}/api/dat-truoc?${params.toString()}`);
+      const res = await fetch(`${API_URL}/dat-truoc?${params.toString()}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Lỗi tải danh sách đặt trước');
 
@@ -84,7 +90,7 @@ export default function ReservationsPage({ apiBaseUrl = '' }) {
     setHistoryLoading(true);
     try {
       const params = new URLSearchParams({ q: q.trim(), month: m || 'all' });
-      const res = await fetch(`${apiBaseUrl}/api/dat-truoc/lich-su?${params.toString()}`);
+      const res = await fetch(`${API_URL}/dat-truoc/lich-su?${params.toString()}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Lỗi tải lịch sử đặt trước');
 
@@ -104,13 +110,13 @@ export default function ReservationsPage({ apiBaseUrl = '' }) {
 
   useEffect(() => {
     fetchReservations('Tất cả', '');
-  }, [apiBaseUrl]);
+  }, []);
 
   const handleCreate = async (e) => {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/dat-truoc`, {
+      const res = await fetch(`${API_URL}/dat-truoc`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ maSach, maDocGia, ghiChu }),
@@ -137,7 +143,7 @@ export default function ReservationsPage({ apiBaseUrl = '' }) {
   const handleSaveRow = async (maDatTruoc) => {
     const current = edits[maDatTruoc] || { trangThai: 'Chờ xử lý', ghiChu: '' };
     try {
-      const res = await fetch(`${apiBaseUrl}/api/dat-truoc/${encodeURIComponent(maDatTruoc)}`, {
+      const res = await fetch(`${API_URL}/dat-truoc/${encodeURIComponent(maDatTruoc)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(current),
@@ -159,7 +165,7 @@ export default function ReservationsPage({ apiBaseUrl = '' }) {
   const handleDeleteRow = async (maDatTruoc) => {
     if (!window.confirm(`Xóa phiếu đặt trước ${maDatTruoc} và gửi email thông báo tới độc giả?`)) return;
     try {
-      const res = await fetch(`${apiBaseUrl}/api/dat-truoc/${encodeURIComponent(maDatTruoc)}`, {
+      const res = await fetch(`${API_URL}/dat-truoc/${encodeURIComponent(maDatTruoc)}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -246,7 +252,7 @@ export default function ReservationsPage({ apiBaseUrl = '' }) {
   const handleDeleteHistoryItem = async (id) => {
     if (!window.confirm('Bạn có chắc muốn xóa bản ghi lịch sử này?')) return;
     try {
-      const res = await fetch(`${apiBaseUrl}/api/dat-truoc/lich-su/${id}`, {
+      const res = await fetch(`${API_URL}/dat-truoc/lich-su/${id}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -267,7 +273,7 @@ export default function ReservationsPage({ apiBaseUrl = '' }) {
 
     try {
       const query = deleteAll ? '?all=true' : `?month=${encodeURIComponent(historyMonth)}`;
-      const res = await fetch(`${apiBaseUrl}/api/dat-truoc/lich-su${query}`, {
+      const res = await fetch(`${API_URL}/dat-truoc/lich-su${query}`, {
         method: 'DELETE',
       });
       const data = await res.json();

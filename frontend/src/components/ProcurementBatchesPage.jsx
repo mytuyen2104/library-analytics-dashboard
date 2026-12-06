@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import '../styles/ProcurementBatchesPage.css';
 
+const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const TRIMMED_API_URL = String(RAW_API_URL).trim().replace(/\/+$/, '');
+const API_URL = TRIMMED_API_URL.endsWith('/api')
+  ? TRIMMED_API_URL
+  : `${TRIMMED_API_URL}/api`;
+
 const STORAGE_KEY = 'lib_procurement_fallback_v1';
 
 const getDefaultBatchName = () => `Đợt nhập bổ sung ${new Date().toISOString().slice(0, 7)}`;
@@ -76,7 +82,7 @@ const downloadExcel = (filename, headers, bodyRows) => {
 const getBatchGroupKey = (b) =>
   String(b.TenDot || b.MaDot || getDefaultBatchName()).trim();
 
-export default function ProcurementBatchesPage({ apiBaseUrl = '' }) {
+export default function ProcurementBatchesPage() {
   const [suggestions, setSuggestions] = useState([]);
   const [batches, setBatches] = useState([]);
   const [itemEdits, setItemEdits] = useState({});
@@ -112,7 +118,7 @@ export default function ProcurementBatchesPage({ apiBaseUrl = '' }) {
     setLoading(true);
     if (!keepFeedback) setFeedback({ type: '', text: '' });
     try {
-      const res = await fetch(`${apiBaseUrl}/api/dot-nhap`);
+      const res = await fetch(`${API_URL}/dot-nhap`);
       const text = await res.text();
       let data;
       try {
@@ -289,7 +295,7 @@ export default function ProcurementBatchesPage({ apiBaseUrl = '' }) {
     initItemEdits(optimisticList);
 
     try {
-      const res = await fetch(`${apiBaseUrl}/api/dot-nhap`, {
+      const res = await fetch(`${API_URL}/dot-nhap`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -370,7 +376,7 @@ export default function ProcurementBatchesPage({ apiBaseUrl = '' }) {
   const handleDeleteBatchGroup = async (grp) => {
     if (!window.confirm(`Xóa kỳ đề xuất "${grp.batchName}" và toàn bộ sách bên trong?`)) return;
     try {
-      await fetch(`${apiBaseUrl}/api/dot-nhap/${encodeURIComponent(grp.maDot)}`, {
+      await fetch(`${API_URL}/dot-nhap/${encodeURIComponent(grp.maDot)}`, {
         method: 'DELETE',
       });
     } catch {}
