@@ -501,6 +501,174 @@ async function sendExtensionReceiptEmail({
   console.log(`✅ Đã gửi email gia hạn phiếu (${MaMuon}) tới ${Email}`);
 }
 
+// 6. Email nhắc nhở trả sách quá hạn khi chuyển sang trạng thái "Đã nhắc nhở"
+async function sendOverdueReminderEmail({
+  Email,
+  MaMuon,
+  MaDocGia,
+  HoTen,
+  MaSach,
+  TenSach,
+  NgayMuon,
+  NgayTra,
+  SoNgayTreHan,
+  GhiChu,
+}) {
+  if (!mailTransporter) {
+    throw new Error('Hệ thống chưa cấu hình MAIL_USER / MAIL_PASS trong file .env!');
+  }
+  if (!Email || !isValidEmail(Email)) {
+    throw new Error(`Địa chỉ email độc giả không hợp lệ hoặc trống (${Email || 'không có'})`);
+  }
+
+  const borrowDateStr = NgayMuon ? String(NgayMuon).slice(0, 10) : 'Không rõ';
+  const dueDateStr = NgayTra ? String(NgayTra).slice(0, 10) : 'Không rõ';
+  const overdueDays = Number(SoNgayTreHan ?? 0);
+
+  const mailOptions = {
+    from: `"Trung Tâm Thông Tin - Thư Viện UTH" <${process.env.MAIL_USER}>`,
+    to: Email.trim(),
+    subject: `[KHẨN - Thư viện UTH] Nhắc nhở trả sách quá hạn (${overdueDays} ngày) - Phiếu ${MaMuon}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <div style="background: #991b1b; color: #ffffff; padding: 20px 24px;">
+          <h2 style="margin: 0; font-size: 18px;">TRUNG TÂM THÔNG TIN - THƯ VIỆN UTH</h2>
+          <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.92;">Thông báo nhắc nhở hoàn trả tài liệu quá hạn</p>
+        </div>
+
+        <div style="padding: 24px; color: #1e293b; line-height: 1.6;">
+          <p>Xin chào <strong>${HoTen || 'Quý độc giả'}</strong> (Mã thẻ: <strong>${MaDocGia}</strong>),</p>
+          <p>Thư viện thông báo phiếu mượn sau của bạn hiện đang <strong>quá hạn trả</strong>, vui lòng sắp xếp lên trả sách sớm:</p>
+
+          <table style="width: 100%; border-collapse: collapse; margin: 16px 0; background: #f8fafc; border-radius: 8px; font-size: 14px;">
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b; width: 40%;">Mã phiếu mượn:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 700; color: #085750;">${MaMuon}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Đầu sách quá hạn:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 700; color: #0f172a;">${TenSach} (${MaSach})</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Ngày mượn:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0;">${borrowDateStr}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Hạn / Ngày trả:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 600;">${dueDateStr}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Số ngày trễ hạn:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 700; color: #dc2626;">${overdueDays} ngày</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; color: #64748b;">Ghi chú từ thủ thư:</td>
+              <td style="padding: 9px 14px;">${GhiChu || 'Vui lòng mang sách đến trả tại thư viện sớm nhất.'}</td>
+            </tr>
+          </table>
+
+          <div style="background: #fef2f2; border-left: 4px solid #dc2626; padding: 12px 14px; border-radius: 6px; font-size: 13px; color: #991b1b;">
+            <strong>Lưu ý:</strong> Phiếu quá hạn chưa giải quyết sẽ tạm khóa quyền mượn sách mới. Sau khi trả sách, thủ thư sẽ chuyển phiếu sang trạng thái <strong>Đã xử lý</strong>.
+          </div>
+        </div>
+
+        <div style="background: #f1f5f9; padding: 12px 24px; text-align: center; font-size: 12px; color: #64748b;">
+          Email này được gửi tự động từ Hệ thống Quản lý Thư viện UTH - Nhóm 4.
+        </div>
+      </div>
+    `,
+  };
+
+  await mailTransporter.sendMail(mailOptions);
+  console.log(`✅ Đã gửi email nhắc nhở quá hạn (${MaMuon}) tới ${Email.trim()}`);
+}
+
+// 7. Email thông báo các thao tác đặt trước sách (tạo mới, cập nhật trạng thái/ghi chú, hủy phiếu)
+async function sendReservationNotificationEmail({
+  Email,
+  MaDatTruoc,
+  MaDocGia,
+  HoTen,
+  MaSach,
+  TenSach,
+  SoBanHienCo,
+  NgayDat,
+  TrangThai,
+  GhiChu,
+  HanhDong,
+}) {
+  if (!mailTransporter) {
+    throw new Error('Hệ thống chưa cấu hình MAIL_USER / MAIL_PASS trong file .env!');
+  }
+  if (!Email || !isValidEmail(Email)) {
+    throw new Error(`Địa chỉ email độc giả không hợp lệ hoặc trống (${Email || 'không có'})`);
+  }
+
+  const actionTitleMap = {
+    CREATE: 'Xác nhận tạo yêu cầu đặt trước sách',
+    UPDATE: 'Cập nhật trạng thái phiếu đặt trước sách',
+    CANCEL: 'Thông báo hủy phiếu đặt trước sách',
+  };
+  const headerTitle = actionTitleMap[HanhDong] || 'Thông báo đặt trước sách';
+  const orderDateStr = NgayDat ? String(NgayDat).slice(0, 10) : new Date().toISOString().slice(0, 10);
+
+  const mailOptions = {
+    from: `"Trung Tâm Thông Tin - Thư Viện UTH" <${process.env.MAIL_USER}>`,
+    to: Email.trim(),
+    subject: `[Thư viện UTH] ${headerTitle} - Phiếu ${MaDatTruoc} (${TenSach})`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <div style="background: #085750; color: #ffffff; padding: 20px 24px;">
+          <h2 style="margin: 0; font-size: 18px;">TRUNG TÂM THÔNG TIN - THƯ VIỆN UTH</h2>
+          <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.92;">${headerTitle}</p>
+        </div>
+
+        <div style="padding: 24px; color: #1e293b; line-height: 1.6;">
+          <p>Xin chào <strong>${HoTen || 'Quý độc giả'}</strong> (Mã thẻ: <strong>${MaDocGia}</strong>),</p>
+          <p>Hệ thống thư viện cập nhật thông tin yêu cầu đặt trước sách của bạn như sau:</p>
+
+          <table style="width: 100%; border-collapse: collapse; margin: 16px 0; background: #f8fafc; border-radius: 8px; font-size: 14px;">
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b; width: 40%;">Mã đặt trước:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 700; color: #085750;">${MaDatTruoc}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Đầu sách:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 700; color: #0f172a;">${TenSach} (${MaSach})</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Số bản hiện có:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0;">${SoBanHienCo ?? 0}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Ngày đặt:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0;">${orderDateStr}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Trạng thái hiện tại:</td>
+              <td style="padding: 9px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 700; color: #085750;">${TrangThai}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 14px; color: #64748b;">Ghi chú:</td>
+              <td style="padding: 9px 14px;">${GhiChu || 'Không có ghi chú'}</td>
+            </tr>
+          </table>
+
+          <div style="background: #EAF7F6; border-left: 4px solid #16877F; padding: 12px 14px; border-radius: 6px; font-size: 13px; color: #085750;">
+            Khi sách ở trạng thái <strong>Sẵn sàng nhận</strong>, vui lòng đến quầy thủ thư UTH để nhận tài liệu sớm.
+          </div>
+        </div>
+
+        <div style="background: #f1f5f9; padding: 12px 24px; text-align: center; font-size: 12px; color: #64748b;">
+          Email này được gửi tự động từ Hệ thống Quản lý Thư viện UTH - Nhóm 4.
+        </div>
+      </div>
+    `,
+  };
+
+  await mailTransporter.sendMail(mailOptions);
+  console.log(`✅ Đã gửi email đặt trước (${MaDatTruoc} - ${TrangThai}) tới ${Email.trim()}`);
+}
 module.exports = {
   isValidEmail,
   sendReaderWelcomeEmail,
@@ -508,4 +676,6 @@ module.exports = {
   sendReturnReceiptEmail,
   sendDueReminderEmail,
   sendExtensionReceiptEmail,
+  sendOverdueReminderEmail,
+  sendReservationNotificationEmail,
 };

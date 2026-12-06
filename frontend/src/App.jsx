@@ -11,7 +11,6 @@ import Login from './components/Login';
 const headings = {
   '/overview': ['TỔNG QUAN THƯ VIỆN', 'Theo dõi các chỉ số hoạt động của thư viện'],
   '/borrowing': ['THỐNG KÊ LƯỢT MƯỢN', 'Theo dõi lượt mượn và những đầu sách phổ biến'],
-  '/electronic-access': ['TRUY CẬP ĐIỆN TỬ', 'Phân tích lượt truy cập các cơ sở dữ liệu điện tử'],
   '/demand-analysis': ['PHÂN TÍCH NHU CẦU', 'Khám phá xu hướng và nhu cầu tài liệu'],
   '/acquisition': ['GỢI Ý BỔ SUNG TÀI LIỆU', 'Xếp hạng ưu tiên dựa trên nhu cầu và số bản hiện có'],
   '/log-details': ['CHI TIẾT NHẬT KÝ', 'Theo dõi lịch sử giao dịch và hoạt động của hệ thống'],
@@ -51,7 +50,6 @@ export default function App() {
     [
       '/overview',
       '/borrowing',
-      '/electronic-access',
       '/demand-analysis',
       '/acquisition',
       '/log-details',
@@ -64,7 +62,6 @@ export default function App() {
         <Route path="/management" element={<Management onLogout={handleLogout} />} />
         <Route path="/overview" element={<Home onLogout={handleLogout} />} />
         <Route path="/borrowing" element={<Home onLogout={handleLogout} />} />
-        <Route path="/electronic-access" element={<Home onLogout={handleLogout} />} />
         <Route path="/demand-analysis" element={<Home onLogout={handleLogout} />} />
         <Route path="/acquisition" element={<Home onLogout={handleLogout} />} />
         <Route path="/log-details" element={<Home onLogout={handleLogout} />} />

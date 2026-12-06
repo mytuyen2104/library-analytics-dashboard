@@ -4,40 +4,69 @@ import Header from "../components/Header.jsx";
 import LoanManagement from "../components/LoanManagement.jsx";
 import InventoryManagement from "../components/InventoryManagement.jsx";
 import ReaderManagement from "../components/ReaderManagement.jsx";
-import ChatWidget from '../components/ChatWidget.jsx';
+import OverdueViolationsPage from "../components/OverdueViolationsPage.jsx";
+import ReservationsPage from "../components/ReservationsPage.jsx";
+import StocktakingDisposalPage from "../components/StocktakingDisposalPage.jsx";
+import ProcurementBatchesPage from "../components/ProcurementBatchesPage.jsx";
+import ChatWidget from "../components/ChatWidget.jsx";
 
 import "../styles/Management.css";
 
+const API_BASE_URL = import.meta.env.VITE_API_URL || "";
+
 const TABS_DATA = [
   {
-    id: 'muon-tra',
-    shortLabel: 'MƯỢN TRẢ',
-    fullLabel: 'QUẢN LÝ MƯỢN TRẢ',
-    content: 'Nội dung quản lý mượn trả sách...',
+    id: "muon-tra",
+    shortLabel: "MƯỢN TRẢ",
+    fullLabel: "QUẢN LÝ MƯỢN TRẢ",
+    content: "Nội dung quản lý mượn trả sách...",
   },
   {
-    id: 'kho-sach',
-    shortLabel: 'KHO SÁCH',
-    fullLabel: 'QUẢN LÝ KHO SÁCH',
-    content: 'Nội dung quản lý kho sách...',
+    id: "kho-sach",
+    shortLabel: "KHO SÁCH",
+    fullLabel: "QUẢN LÝ KHO SÁCH",
+    content: "Nội dung quản lý kho sách...",
   },
   {
-    id: 'doc-gia',
-    shortLabel: 'ĐỘC GIẢ',
-    fullLabel: 'QUẢN LÝ ĐỘC GIẢ',
-    content: 'Nội dung quản lý độc giả...',
+    id: "doc-gia",
+    shortLabel: "ĐỘC GIẢ",
+    fullLabel: "QUẢN LÝ ĐỘC GIẢ",
+    content: "Nội dung quản lý độc giả...",
+  },
+  {
+    id: "qua-han",
+    shortLabel: "QUÁ HẠN",
+    fullLabel: "QUÁ HẠN & VI PHẠM",
+    content: "Nội dung quản lý quá hạn và xử lý vi phạm...",
+  },
+  {
+    id: "dat-truoc",
+    shortLabel: "ĐẶT TRƯỚC",
+    fullLabel: "ĐẶT TRƯỚC SÁCH",
+    content: "Nội dung quản lý đặt trước sách...",
+  },
+  {
+    id: "kiem-ke",
+    shortLabel: "KIỂM KÊ",
+    fullLabel: "KIỂM KÊ & THANH LÝ",
+    content: "Nội dung kiểm kê và thanh lý tài liệu...",
+  },
+  {
+    id: "dot-nhap",
+    shortLabel: "NHẬP SÁCH",
+    fullLabel: "ĐỢT NHẬP BỔ SUNG",
+    content: "Nội dung quản lý đợt nhập bổ sung...",
   },
 ];
 
 export default function LibraryManagement({ onLogout }) {
-  const [activeTab, setActiveTab] = useState('muon-tra');
-
+  const [activeTab, setActiveTab] = useState("muon-tra");
 
   useEffect(() => {
     window.scrollTo({
       top: 0,
       left: 0,
-      behavior: 'instant'
+      behavior: "instant",
     });
   }, []);
 
@@ -50,10 +79,7 @@ export default function LibraryManagement({ onLogout }) {
       </div>
 
       <div className="management-header">
-        <Header
-          activeSection="management"
-          onLogout={onLogout}
-        />
+        <Header activeSection="management" onLogout={onLogout} />
       </div>
 
       <div className="management-content">
@@ -67,38 +93,56 @@ export default function LibraryManagement({ onLogout }) {
                   key={tab.id}
                   role="tab"
                   aria-selected={isActive}
-                  className={`tab-btn ${isActive ? 'active' : ''}`}
+                  className={`tab-btn ${isActive ? "active" : ""}`}
                   onClick={() => setActiveTab(tab.id)}
                 >
-                  {/* Render tên đầy đủ nếu đang active, ngược lại render tên ngắn */}
                   {isActive ? tab.fullLabel : tab.shortLabel}
                 </button>
               );
             })}
           </div>
 
-
           {/* Khung hiển thị nội dung tương ứng */}
           <div className="tab">
             <div className="tab-content">
               <div className="tab-panel" role="tabpanel">
+                {activeTab === "muon-tra" && <LoanManagement />}
 
-                {activeTab === 'muon-tra' && (
-                  <LoanManagement />
-                )}
-
-                {activeTab === 'kho-sach' && (
+                {activeTab === "kho-sach" && (
                   <div className="inventory-scroll">
                     <InventoryManagement />
                   </div>
                 )}
 
-                {activeTab === 'doc-gia' && (
+                {activeTab === "doc-gia" && (
                   <div>
                     <ReaderManagement />
                   </div>
                 )}
 
+                {activeTab === "qua-han" && (
+                  <div>
+                    <OverdueViolationsPage apiBaseUrl={API_BASE_URL} />
+                  </div>
+                )}
+
+                {activeTab === "dat-truoc" && (
+                  <div>
+                    <ReservationsPage apiBaseUrl={API_BASE_URL} />
+                  </div>
+                )}
+
+                {activeTab === "kiem-ke" && (
+                  <div>
+                    <StocktakingDisposalPage apiBaseUrl={API_BASE_URL} />
+                  </div>
+                )}
+
+                {activeTab === "dot-nhap" && (
+                  <div>
+                    <ProcurementBatchesPage apiBaseUrl={API_BASE_URL} />
+                  </div>
+                )}
               </div>
             </div>
           </div>
