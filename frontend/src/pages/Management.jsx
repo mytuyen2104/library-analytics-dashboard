@@ -8,14 +8,16 @@ import OverdueViolationsPage from "../components/OverdueViolationsPage.jsx";
 import ReservationsPage from "../components/ReservationsPage.jsx";
 import StocktakingDisposalPage from "../components/StocktakingDisposalPage.jsx";
 import ProcurementBatchesPage from "../components/ProcurementBatchesPage.jsx";
+import ReaderBellCenter from "../components/ReaderBellCenter.jsx";
 import ChatWidget from "../components/ChatWidget.jsx";
 
 import "../styles/Management.css";
 
-
 const rawApi = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 const trimmedApi = String(rawApi).trim().replace(/\/+$/, "");
 const API_BASE_URL = trimmedApi.endsWith("/api") ? trimmedApi : `${trimmedApi}/api`;
+
+const MANAGEMENT_TAB_KEY = "library_management_active_tab_v1";
 
 const TABS_DATA = [
   {
@@ -62,8 +64,25 @@ const TABS_DATA = [
   },
 ];
 
+const VALID_MANAGEMENT_TABS = new Set(TABS_DATA.map((t) => t.id));
+
 export default function LibraryManagement({ onLogout }) {
-  const [activeTab, setActiveTab] = useState("muon-tra");
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(MANAGEMENT_TAB_KEY);
+      return saved && VALID_MANAGEMENT_TABS.has(saved) ? saved : "muon-tra";
+    } catch {
+      return "muon-tra";
+    }
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(MANAGEMENT_TAB_KEY, activeTab);
+    } catch {
+      // Bỏ qua lỗi lưu trữ trình duyệt nếu có
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     window.scrollTo({
@@ -87,6 +106,22 @@ export default function LibraryManagement({ onLogout }) {
 
       <div className="management-content">
         <section className="management-frame">
+          {/* Thanh chuông thông báo & trao đổi trực tiếp với độc giả */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              alignItems: "center",
+              gap: 10,
+              marginBottom: 10,
+            }}
+          >
+            <ReaderBellCenter
+              apiBaseUrl={API_BASE_URL}
+              onJumpToReservations={() => setActiveTab("dat-truoc")}
+            />
+          </div>
+
           {/* Thanh điều hướng Tabs */}
           <div className="tabs-header" role="tablist">
             {TABS_DATA.map((tab) => {
