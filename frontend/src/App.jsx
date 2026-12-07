@@ -5,6 +5,7 @@ import Header from './components/Header.jsx';
 import Home from './pages/Home.jsx';
 import About from './pages/About.jsx';
 import Management from './pages/Management.jsx';
+import ReaderPortal from './pages/ReaderPortal.jsx';
 import ChatWidget from './components/ChatWidget';
 import Login from './components/Login';
 
@@ -26,6 +27,16 @@ export default function App() {
     localStorage.removeItem('isAdminLoggedIn');
     return sessionStorage.getItem('isAdminLoggedIn') === 'true';
   });
+
+  // Cho phép truy cập cổng độc giả (/reader) mà không bị chặn bởi màn hình đăng nhập quản trị
+  if (pathname.startsWith('/reader')) {
+    return (
+      <Routes>
+        <Route path="/reader/*" element={<ReaderPortal />} />
+        <Route path="/reader" element={<ReaderPortal />} />
+      </Routes>
+    );
+  }
 
   const handleLoginSuccess = () => {
     setIsLoggedIn(true);

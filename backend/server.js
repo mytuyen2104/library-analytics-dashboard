@@ -11,6 +11,7 @@ const overdueRoutes = require('./routes/overdueRoutes');
 const reservationRoutes = require('./routes/reservationRoutes');
 const stocktakingRoutes = require('./routes/stocktakingRoutes');
 const procurementRoutes = require('./routes/procurementRoutes');
+const readerPortalRoutes = require('./routes/readerPortalRoutes');//độc giả portal
 
 const app = express();
 app.use(cors());
@@ -25,6 +26,7 @@ app.use('/api/qua-han', overdueRoutes);
 app.use('/api/dat-truoc', reservationRoutes);
 app.use('/api/kiem-ke', stocktakingRoutes);
 app.use('/api/dot-nhap', procurementRoutes);
+app.use('/api/reader-portal', readerPortalRoutes);
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Library API running on port ${PORT}`));
