@@ -9,17 +9,17 @@
 
 ## 📖 GIỚI THIỆU DỰ ÁN
 
-Dự án **UTH Library Analytics Dashboard** được xây dựng nhằm số hóa nghiệp vụ quản trị thư viện kết hợp phân tích dữ liệu trực quan cho **Trung tâm Thông tin – Thư viện UTH**.
+Dự án **UTH Library Analytics Dashboard** được xây dựng nhằm số hóa nghiệp vụ quản trị thư viện và cổng tra cứu/đặt sách cho độc giả kết hợp phân tích dữ liệu trực quan cho **Trung tâm Thông tin – Thư viện UTH**.
 
-Hệ thống vận hành trên cơ sở dữ liệu **Microsoft SQL Server 2022** (`LibraryAnalyticsDB`) với bộ dữ liệu khởi tạo chuẩn **1.500 bản ghi** (120 đầu sách / 943 bản sách, 80 độc giả, 800 phiếu mượn, 500 bản ghi truy cập học liệu số với 15.818 lượt truy cập). Thông qua sự kết hợp giữa **Metabase BI** (Docker), **Backend RESTful API & Gemini AI** (Node.js/Express) và giao diện Web **React + Vite**, hệ thống hỗ trợ cán bộ thư viện theo dõi KPI thời gian thực, thao tác mượn/trả/gia hạn/nhập kho/quản lý độc giả, gửi email thông báo tự động và hỏi đáp dữ liệu bằng ngôn ngữ tự nhiên tiếng Việt.
+Hệ thống vận hành trên cơ sở dữ liệu **Microsoft SQL Server 2022** (`LibraryAnalyticsDB`), lưu trữ các bảng nghiệp vụ cốt lõi (`Sach`, `DocGia`, `MuonTra`) cùng các phân hệ quản lý mở rộng (đợt nhập bổ sung, đặt trước sách, quá hạn & xử lý vi phạm, kiểm kê & thanh lý tài liệu, thông báo/tin nhắn độc giả) và các tập dữ liệu khởi tạo mẫu trong thư mục `data/`. Thông qua sự kết hợp giữa **Metabase BI** (Docker), **Backend RESTful API & Gemini AI** (Node.js/Express) và giao diện Web **React + Vite**, hệ thống hỗ trợ cán bộ thư viện theo dõi KPI thời gian thực, thao tác mượn/trả/gia hạn/nhập bổ sung/kiểm kê/thanh lý/quản lý độc giả, gửi email thông báo tự động, phục vụ độc giả tại `/reader` và hỏi đáp dữ liệu bằng ngôn ngữ tự nhiên tiếng Việt.
 
 ---
 
 ## 🛠️ CÔNG NGHỆ SỬ DỤNG
 
-- **Cơ sở dữ liệu:** Microsoft SQL Server 2022 (T-SQL, 4 bảng quan hệ PK/FK: `Sach`, `DocGia`, `MuonTra`, `TruyCapDienTu`).
+- **Cơ sở dữ liệu:** Microsoft SQL Server 2022 (T-SQL, các bảng quan hệ PK/FK cốt lõi `Sach`, `DocGia`, `MuonTra` cùng các bảng phân hệ mở rộng như `DotNhapBoSung`, `ChiTietDotNhap`, `DatTruocSach`, `LichSuDatTruoc`, `XuLyQuaHan`, `LichSuXuLyQuaHan`, `DotKiemKe`, `ChiTietKiemKe`, `DeXuatThanhLy`, `ThanhLyTaiLieu`, `ThongBaoThuVien`, `TinNhanThuVien`).
 - **Backend, Email & Trợ lý AI:** Node.js, Express.js, `mssql` (Transaction & Parameterized Queries), `nodemailer` (Gmail SMTP), Google Gemini API (`@google/genai` cơ chế Text-to-SQL).
-- **Nền tảng Phân tích & BI:** Metabase BI (triển khai qua Docker Container, kết nối JDBC chỉ đọc).
+- **Nền tảng Phân tích & BI:** Metabase BI (triển khai qua Docker Container, kết nối JDBC).
 - **Giao diện Người dùng (Frontend):** React, Vite, React Router DOM, Lucide React, `sessionStorage` auth.
 - **Hạ tầng & CI/CD:** VPS / AWS EC2 (`t3.small`, Ubuntu, `ap-southeast-2`), Docker, GitHub Actions CI/CD (`deploy-backend.yml`), Cloudflare Tunnel (`cloudflared` — `api.dashboardg4.click`, `dashboard.dashboardg4.click`) và Cloudflare (`uth.dashboardg4.click`).
 - **Quản lý dự án:** Jira (Scrum/Sprint) & Git/GitHub.
@@ -89,13 +89,14 @@ library-analytics-dashboard/
 │   ├── metabase.db.mv.db           # Dữ liệu Dashboard, biểu đồ và cấu hình chia sẻ
 │   ├── metabase.db.trace.db        # Nhật ký hoạt động của Metabase
 │   └── README.md                   # Hướng dẫn kỹ thuật phân hệ Dashboard
-├── data/                           # 4 tập dữ liệu khởi tạo chuẩn (.csv, UTF-8)
-│   ├── Sach.csv                    # 120 đầu sách (943 bản sách)
-│   ├── DocGia.csv                  # 80 hồ sơ độc giả
-│   ├── MuonTra.csv                 # 800 giao dịch mượn trả sách
-│   └── TruyCapDienTu.csv           # 500 bản ghi truy cập học liệu số (15.818 lượt)
-├── database/                       # Tập lệnh khởi tạo cơ sở dữ liệu
-│   └── schema.sql                  # DDL khởi tạo các bảng quan hệ (PK/FK)
+├── data/                           # Tập dữ liệu khởi tạo tham chiếu (.csv, UTF-8)
+│   ├── Sach.csv                    # Dữ liệu khởi tạo đầu sách
+│   ├── DocGia.csv                  # Dữ liệu khởi tạo hồ sơ độc giả
+│   ├── MuonTra.csv                 # Dữ liệu khởi tạo giao dịch mượn trả sách
+│   └── TruyCapDienTu.csv           # Dữ liệu khởi tạo truy cập học liệu số (lưu trữ tham chiếu)
+├── database/                       # Tập lệnh khởi tạo & cập nhật cơ sở dữ liệu
+│   ├── schema.sql                  # DDL khởi tạo cấu trúc bảng ban đầu
+│   └── schema_full.sql             # Script cấu trúc & dữ liệu xuất từ LibraryAnalyticsDB
 ├── queries/                        # Các tập lệnh T-SQL phân tích nghiệp vụ
 │   ├── borrowing_statistics.sql    # Truy vấn thống kê lượt mượn & Top 10 sách
 │   ├── demand_analysis.sql         # Truy vấn phân tích nhu cầu theo thể loại
@@ -103,19 +104,20 @@ library-analytics-dashboard/
 ├── frontend/                       # Ứng dụng Web React + Vite
 │   ├── src/
 │   │   ├── components/             # Header, Sidebar, ChatWidget AI, Login, Quản lý nghiệp vụ...
-│   │   ├── pages/                  # Các trang Home, About, phân hệ thống kê & quản lý
+│   │   ├── pages/                  # Các trang Home, About, Reader, phân hệ thống kê & quản lý
 │   │   └── styles/                 # Hệ thống CSS theo từng phân hệ
 │   ├── package.json                # Cấu hình thư viện Frontend
 │   └── vite.config.js              # Cấu hình Vite
 ├── docker-compose.yml              # Cấu hình khởi chạy dịch vụ container
 └── README.md                       # Tài liệu tổng quan dự án
 
+
 📌 YÊU CẦU TIÊN QUYẾT
 Trước khi chạy hệ thống (trên máy cục bộ hoặc máy chủ), cần chuẩn bị:
 
 Docker: Đang hoạt động để chạy Metabase và/hoặc các dịch vụ đóng gói container.
 
-Microsoft SQL Server: Đã khởi tạo LibraryAnalyticsDB, chạy database/schema.sql (bao gồm các trường cập nhật như SoLanGiaHan trên MuonTra) và nạp dữ liệu từ thư mục data/.
+Microsoft SQL Server: Đã khởi tạo LibraryAnalyticsDB, chạy script từ thư mục database/ (database/schema_full.sql hoặc database/schema.sql) và đồng bộ dữ liệu phù hợp với môi trường.
 
 Cấu hình mạng SQL Server: Bật giao thức TCP/IP (cổng 1433) và chế độ xác thực phù hợp.
 
@@ -144,8 +146,9 @@ DB_NAME=LibraryAnalyticsDB
 GEMINI_API_KEY=your_gemini_api_key
 MAIL_USER=your_gmail_address
 MAIL_PASS=your_gmail_app_password
-ADMIN_ACCOUNTS=admin1:123456
+ADMIN_ACCOUNTS=****
 PORT=5000
+
 Sau đó chạy:
 cd backend
 npm install
@@ -158,21 +161,29 @@ npm install
 npm run dev
 
 📊 CÁC PHÂN HỆ CHỨC NĂNG TRÊN HỆ THỐNG
-Hệ thống tích hợp các nhóm chức năng thống kê BI, quản lý nghiệp vụ và trợ lý AI
-Nhóm / Phân hệ            | Đường dẫn / Thành phần | Công nghệ / Cơ chế              | Ý nghĩa nghiệp vụ
-----------------------------|------------------------|---------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------
-Đăng nhập theo phiên        | /login                 | Auth API & sessionStorage       | Xác thực tài khoản nội bộ; tự động kết thúc phiên khi đóng trình duyệt.
-Trang chủ & Giới thiệu      | / & /about             | React Router & UI Components    | Giới thiệu tổng quan hệ thống và điều hướng tới các phân hệ.
-Tổng quan thư viện          | /overview              | KPI Cards & Metabase            | Hiển thị các chỉ số tổng quan về đầu sách, bản sách, độc giả, lượt mượn và truy cập số.
-Thống kê lượt mượn          | /borrowing             | Metabase Line & Bar Charts      | Theo dõi biến động lượt mượn theo thời gian và Top 10 đầu sách mượn nhiều nhất.
-Truy cập điện tử            | /electronic-access      | Metabase Line & Column Charts   | Theo dõi xu hướng truy cập học liệu số và so sánh các nguồn CSDL điện tử.
-Phân tích nhu cầu            | /demand-analysis        | Metabase Donut & Multi-line     | Phân tích cơ cấu và xu hướng mượn sách theo thể loại tài liệu.
-Gợi ý bổ sung tài liệu      | /acquisition           | Priority Table & Highlight      | Tính điểm ưu tiên dựa trên lượt mượn và số bản hiện có để gợi ý bổ sung sách.
-Chi tiết nhật ký            | /log-details           | Interactive Data Table          | Tra cứu và đối soát lịch sử giao dịch mượn trả.
-Quản lý mượn trả & Gia hạn  | /management            | SQL Transaction & Nodemailer    | Lập phiếu mượn (60 ngày), khóa mượn khi có sách quá hạn, trả sách, gia hạn tối đa 1 lần/lượt (tối đa 30 ngày) và gửi email biên nhận.
-Quản lý kho sách            | /management            | REST API & Stock Modal          | Tìm kiếm, lọc tồn kho thấp/hết bản, thêm đầu sách mới (chống trùng), nhập thêm bản sách và xuất CSV.
-Quản lý độc giả            | /management            | CRUD API & Email Service        | Quản lý hồ sơ độc giả, kiểm tra trùng thông tin, xem lịch sử mượn, gửi email nhắc hạn và xuất CSV chuẩn UTF-8.
-Trợ lý ảo AI Thư viện       | ChatWidget             | Google Gemini Text-to-SQL       | Chuyển câu hỏi tiếng Việt thành truy vấn T-SQL SELECT được kiểm duyệt và trả lời trực tiếp.
+## 📊 CÁC PHÂN HỆ CHỨC NĂNG TRÊN HỆ THỐNG
+
+Hệ thống tích hợp các nhóm chức năng thống kê BI, quản lý nghiệp vụ, cổng độc giả và trợ lý AI:
+
+| Nhóm / Phân hệ | Đường dẫn / Thành phần | Công nghệ / Cơ chế | Ý nghĩa nghiệp vụ |
+| :--- | :--- | :--- | :--- |
+| Đăng nhập theo phiên | `/login` | Auth API & `sessionStorage` | Xác thực tài khoản nội bộ, chặn truy cập khi chưa đăng nhập; tự động kết thúc phiên khi đóng trình duyệt. |
+| Trang chủ & Giới thiệu | `/` & `/about` | React Router & UI Components | Giới thiệu tổng quan hệ thống, số liệu thống kê và điều hướng tới các phân hệ. |
+| Cổng Độc giả & Thông báo | `/reader` & `ReaderBellCenter` | Reader Auth & Notification UI | Độc giả đăng nhập bằng Email + Mã độc giả, tra cứu sách, đặt trước trực tuyến và xem lịch sử/thông báo cá nhân. |
+| Tổng quan thư viện | `/overview` | KPI Cards & Metabase | Hiển thị các chỉ số tổng quan về đầu sách, bản sách, độc giả, lượt mượn và truy cập. |
+| Thống kê lượt mượn | `/borrowing` | Metabase Line & Bar Charts | Theo dõi biến động lượt mượn theo thời gian và Top 10 đầu sách mượn nhiều nhất. |
+| Truy cập điện tử | `/electronic-access` | Metabase Line & Column Charts | Theo dõi thống kê truy cập học liệu số trên nền tảng phân tích. |
+| Phân tích nhu cầu | `/demand-analysis` | Metabase Donut & Multi-line | Phân tích cơ cấu và xu hướng mượn sách theo thể loại tài liệu. |
+| Gợi ý bổ sung tài liệu | `/acquisition` | Priority Table & Highlight | Tính điểm ưu tiên dựa trên lượt mượn và số bản hiện có để gợi ý bổ sung sách và đưa vào kỳ nhập. |
+| Chi tiết nhật ký | `/log-details` | Interactive Data Table | Tra cứu và đối soát lịch sử giao dịch mượn trả. |
+| Quản lý mượn trả & Gia hạn | `/management` | SQL Transaction & Nodemailer | Lập phiếu mượn (60 ngày), khóa mượn khi có sách quá hạn, trả sách, gia hạn tối đa 1 lần/lượt (tối đa 30 ngày) và gửi email biên nhận. |
+| Quản lý kho sách | `/management` | REST API & Stock Modal | Tìm kiếm, lọc tồn kho thấp/hết bản, thêm đầu sách mới (chống trùng), nhập thêm bản sách và xuất CSV. |
+| Quản lý độc giả | `/management` | CRUD API & Email Service | Quản lý hồ sơ độc giả, kiểm tra trùng thông tin, xem lịch sử mượn, gửi email nhắc hạn và xuất CSV chuẩn UTF-8. |
+| Đợt nhập bổ sung | `/procurement-batches` | Batch Workflow & Stock Sync | Quản lý các đợt nhập bổ sung, chi tiết đầu sách và chốt đợt 1 lần duy nhất để cộng dồn tồn kho, chống cộng trùng. |
+| Đặt trước sách | `/reservations` | Reservation Workflow | Theo dõi và xử lý các yêu cầu đặt trước sách từ độc giả. |
+| Quá hạn & Xử lý vi phạm | `/overdue-violations` | Overdue & Violation Log | Theo dõi phiếu quá hạn, xử lý vi phạm và lưu lịch sử xử lý (`LichSuXuLyQuaHan`). |
+| Kiểm kê & Thanh lý tài liệu | `/stocktaking-disposal` | Stocktaking & Disposal | Quản lý đợt kiểm kê đối chiếu tồn kho, đề xuất và duyệt thanh lý tài liệu. |
+| Trợ lý ảo AI Thư viện | `ChatWidget` | Google Gemini Text-to-SQL | Chuyển câu hỏi tiếng Việt thành truy vấn T-SQL `SELECT` được kiểm duyệt (chặn lệnh ghi/xóa) và trả lời trực tiếp. |
 
 🛠️ CÁC LỆNH QUẢN TRỊ DOCKER
 Tại thư mục chứa file docker-compose.yml:
