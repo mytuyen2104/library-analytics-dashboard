@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import '../styles/OverdueViolationsPage.css';
 
 const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -9,6 +9,25 @@ const API_URL = TRIMMED_API_URL.endsWith('/api')
 
 const FILTER_STATUSES = ['Tất cả', 'Chờ xử lý', 'Sẵn sàng nhận', 'Đã hoàn tất', 'Đã hủy'];
 const EDIT_STATUSES = ['Chờ xử lý', 'Sẵn sàng nhận', 'Đã hoàn tất', 'Đã hủy'];
+const LOCKED_STATUSES = new Set(['Đã hoàn tất', 'Đã hủy']);
+
+const isLockedStatus = (status) =>
+  LOCKED_STATUSES.has(String(status || '').trim());
+
+const toYearMonth = (val) => {
+  if (!val) return '';
+  const d = new Date(val);
+  if (!Number.isNaN(d.getTime())) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    return `${y}-${m}`;
+  }
+  const match = String(val).match(/(\d{4})-(\d{2})/);
+  if (match) return `${match[1]}-${match[2]}`;
+  const vnMatch = String(val).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (vnMatch) return `${vnMatch[3]}-${vnMatch[2].padStart(2, '0')}`;
+  return '';
+};
 
 const formatDate = (val) => {
   if (!val) return '-';
@@ -38,6 +57,7 @@ export default function ReservationsPage() {
   const [maDocGia, setMaDocGia] = useState('');
   const [ghiChu, setGhiChu] = useState('');
   const [statusFilter, setStatusFilter] = useState('Tất cả');
+  const [monthFilter, setMonthFilter] = useState('all');
   const [keyword, setKeyword] = useState('');
   const [edits, setEdits] = useState({});
   const [loading, setLoading] = useState(false);
@@ -51,6 +71,22 @@ export default function ReservationsPage() {
   const [historyMonth, setHistoryMonth] = useState('all');
   const [historyKeyword, setHistoryKeyword] = useState('');
   const [historyLoading, setHistoryLoading] = useState(false);
+
+  const availableMonths = useMemo(() => {
+    const now = new Date();
+    const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const set = new Set([currentYm]);
+    items.forEach((row) => {
+      const ym = toYearMonth(row.NgayDat);
+      if (ym) set.add(ym);
+    });
+    return Array.from(set).sort().reverse();
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    if (!monthFilter || monthFilter === 'all') return items;
+    return items.filter((row) => toYearMonth(row.NgayDat) === monthFilter);
+  }, [items, monthFilter]);
 
   const fetchReservations = async (
     nextStatus = statusFilter,
@@ -95,7 +131,8 @@ export default function ReservationsPage() {
       if (!res.ok) throw new Error(data.message || 'Lỗi tải lịch sử đặt trước');
 
       const list = Array.isArray(data.history) ? data.history : [];
-      const currentYm = new Date().toISOString().slice(0, 7);
+      const now = new Date();
+      const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       const dbMonths = Array.isArray(data.months) ? data.months : [];
       const mergedMonths = Array.from(new Set([currentYm, ...dbMonths])).sort().reverse();
 
@@ -140,8 +177,15 @@ export default function ReservationsPage() {
     }
   };
 
-  const handleSaveRow = async (maDatTruoc) => {
-    const current = edits[maDatTruoc] || { trangThai: 'Chờ xử lý', ghiChu: '' };
+  const handleSaveRow = async (row) => {
+    const maDatTruoc = row.MaDatTruoc;
+    if (isLockedStatus(row.TrangThai)) return;
+
+    const current = edits[maDatTruoc] || {
+      trangThai: row.TrangThai || 'Chờ xử lý',
+      ghiChu: row.GhiChu || '',
+    };
+
     try {
       const res = await fetch(`${API_URL}/dat-truoc/${encodeURIComponent(maDatTruoc)}`, {
         method: 'PUT',
@@ -297,7 +341,11 @@ export default function ReservationsPage() {
         </p>
       </div>
 
-      <form onSubmit={handleCreate} className="overdue-filter-bar" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+      <form
+        onSubmit={handleCreate}
+        className="overdue-filter-bar"
+        style={{ flexDirection: 'column', alignItems: 'stretch' }}
+      >
         <input
           type="text"
           value={maSach}
@@ -341,6 +389,19 @@ export default function ReservationsPage() {
           ))}
         </select>
 
+        <select
+          value={monthFilter}
+          onChange={(e) => setMonthFilter(e.target.value)}
+          className="overdue-select"
+        >
+          <option value="all">Tháng: Tất cả</option>
+          {availableMonths.map((ym) => (
+            <option key={ym} value={ym}>
+              Tháng {ym}
+            </option>
+          ))}
+        </select>
+
         <input
           type="text"
           value={keyword}
@@ -372,7 +433,11 @@ export default function ReservationsPage() {
       </div>
 
       {feedback.text && (
-        <div className={`overdue-alert ${feedback.type === 'error' ? 'overdue-alert--error' : 'overdue-alert--success'}`}>
+        <div
+          className={`overdue-alert ${
+            feedback.type === 'error' ? 'overdue-alert--error' : 'overdue-alert--success'
+          }`}
+        >
           {feedback.text}
         </div>
       )}
@@ -395,18 +460,22 @@ export default function ReservationsPage() {
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 ? (
+              {filteredItems.length === 0 ? (
                 <tr>
                   <td colSpan="8" className="overdue-empty">
-                    Chưa có phiếu đặt trước nào.
+                    Không có phiếu đặt trước nào phù hợp.
                   </td>
                 </tr>
               ) : (
-                items.map((row) => {
+                filteredItems.map((row) => {
+                  const isRowLocked = isLockedStatus(row.TrangThai);
                   const edit = edits[row.MaDatTruoc] || {
                     trangThai: row.TrangThai || 'Chờ xử lý',
                     ghiChu: row.GhiChu || '',
                   };
+                  const isSaveDisabled =
+                    isRowLocked || isLockedStatus(edit.trangThai);
+
                   return (
                     <tr key={row.MaDatTruoc}>
                       <td className="overdue-bold">{row.MaDatTruoc}</td>
@@ -423,6 +492,7 @@ export default function ReservationsPage() {
                       <td>
                         <select
                           value={edit.trangThai}
+                          disabled={isRowLocked}
                           onChange={(e) =>
                             setEdits((prev) => ({
                               ...prev,
@@ -442,6 +512,7 @@ export default function ReservationsPage() {
                         <input
                           type="text"
                           value={edit.ghiChu}
+                          disabled={isRowLocked}
                           onChange={(e) =>
                             setEdits((prev) => ({
                               ...prev,
@@ -455,8 +526,14 @@ export default function ReservationsPage() {
                         <div style={{ display: 'flex', gap: 6 }}>
                           <button
                             type="button"
-                            onClick={() => handleSaveRow(row.MaDatTruoc)}
+                            disabled={isSaveDisabled}
+                            onClick={() => handleSaveRow(row)}
                             className="overdue-btn-save"
+                            style={
+                              isSaveDisabled
+                                ? { opacity: 0.5, cursor: 'not-allowed' }
+                                : undefined
+                            }
                           >
                             Lưu
                           </button>
@@ -479,9 +556,41 @@ export default function ReservationsPage() {
       )}
 
       {showHistory && (
-        <div className="overdue-modal-backdrop" onClick={() => setShowHistory(false)}>
-          <div className="overdue-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="overdue-modal-header">
+        <div
+          className="overdue-modal-backdrop"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 99999,
+            background: 'rgba(15, 23, 42, 0.45)',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+            padding: '92px 20px 24px',
+            overflowY: 'auto',
+          }}
+          onClick={() => setShowHistory(false)}
+        >
+          <div
+            className="overdue-modal resv-history-modal"
+            style={{
+              position: 'relative',
+              top: 0,
+              left: 0,
+              width: 'min(1220px, 95vw)',
+              maxHeight: '80vh',
+              margin: '0 auto',
+              transform: 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              background: '#ffffff',
+              borderRadius: '14px',
+              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="overdue-modal-header" style={{ flexShrink: 0 }}>
               <h3 className="overdue-modal-title">
                 Lịch sử đặt trước &amp; gửi thông báo ({historyList.length})
               </h3>
@@ -494,7 +603,7 @@ export default function ReservationsPage() {
               </button>
             </div>
 
-            <div className="overdue-modal-toolbar">
+            <div className="overdue-modal-toolbar" style={{ flexShrink: 0 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <select
                   value={historyMonth}
@@ -565,7 +674,10 @@ export default function ReservationsPage() {
               </div>
             </div>
 
-            <div className="overdue-modal-body">
+            <div
+              className="overdue-modal-body"
+              style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}
+            >
               {historyLoading ? (
                 <p>Đang tải lịch sử...</p>
               ) : (

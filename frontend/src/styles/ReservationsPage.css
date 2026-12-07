@@ -1,11 +1,17 @@
-.resv-page {
-  padding: 24px;
+/* Khung trang & header */
+.resv-page,
+.overdue-page {
+  padding: 24px clamp(14px, 3vw, 28px);
   color: #0f172a;
   background: #ffffff;
-  border-radius: 14px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
+  box-sizing: border-box;
 }
 
-.resv-header {
+.resv-header,
+.overdue-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -16,20 +22,24 @@
   border-bottom: 1px solid #e2e8f0;
 }
 
-.resv-title {
+.resv-title,
+.overdue-title {
   margin: 0;
-  font-size: 22px;
+  font-size: clamp(20px, 2.2vw, 24px);
   font-weight: 700;
   color: #064e3b;
   letter-spacing: -0.01em;
 }
 
-.resv-subtitle {
+.resv-subtitle,
+.overdue-subtitle {
   margin: 6px 0 0;
   font-size: 13.5px;
   color: #475569;
+  line-height: 1.5;
 }
 
+/* Card & thanh lọc */
 .resv-card {
   background: #f8fafc;
   border: 1px solid #e2e8f0;
@@ -37,6 +47,7 @@
   padding: 16px;
   margin-bottom: 16px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-sizing: border-box;
 }
 
 .resv-create-grid {
@@ -46,17 +57,33 @@
   align-items: center;
 }
 
-.resv-toolbar {
+.resv-toolbar,
+.overdue-filter-bar {
   display: flex;
-  gap: 12px;
+  gap: 10px 12px;
   flex-wrap: wrap;
   align-items: center;
   margin-bottom: 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px;
+  box-sizing: border-box;
+}
+
+.overdue-filter-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
 }
 
 .resv-input,
-.resv-select {
+.resv-select,
+.overdue-input,
+.overdue-select {
   width: 100%;
+  min-width: 0;
   padding: 9px 12px;
   border-radius: 8px;
   border: 1px solid #cbd5e1;
@@ -68,19 +95,29 @@
 }
 
 .resv-toolbar .resv-input,
-.resv-toolbar .resv-select {
+.resv-toolbar .resv-select,
+.overdue-filter-bar .overdue-input,
+.overdue-filter-bar .overdue-select {
   width: auto;
-  min-width: 200px;
+  min-width: 170px;
+}
+
+.overdue-filter-bar .overdue-input {
+  flex: 1 1 220px;
 }
 
 .resv-input:focus,
-.resv-select:focus {
+.resv-select:focus,
+.overdue-input:focus,
+.overdue-select:focus {
   outline: none;
   border-color: #0f766e;
   box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
 }
 
-.resv-btn-primary {
+/* Nút bấm */
+.resv-btn-primary,
+.overdue-btn-primary {
   padding: 9px 16px;
   border-radius: 8px;
   border: none;
@@ -91,31 +128,68 @@
   cursor: pointer;
   white-space: nowrap;
   box-shadow: 0 2px 6px rgba(6, 95, 70, 0.2);
-  transition: transform 0.12s ease, filter 0.15s ease;
+  transition: transform 0.12s ease, filter 0.15s ease, opacity 0.15s ease;
 }
 
-.resv-btn-primary:hover {
+.resv-btn-primary:hover:not(:disabled),
+.overdue-btn-primary:hover:not(:disabled) {
   filter: brightness(1.06);
   transform: translateY(-1px);
 }
 
-.resv-btn-save {
-  padding: 7px 14px;
-  border-radius: 7px;
+.resv-btn-save,
+.overdue-btn-save {
+  padding: 8px 14px;
+  border-radius: 8px;
   border: none;
   background: #065f46;
   color: #ffffff;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease;
+  white-space: nowrap;
+  transition: background 0.15s ease, opacity 0.15s ease, transform 0.12s ease;
 }
 
-.resv-btn-save:hover {
+.resv-btn-save:hover:not(:disabled),
+.overdue-btn-save:hover:not(:disabled) {
   background: #047857;
+  transform: translateY(-1px);
 }
 
-.resv-alert {
+.overdue-btn-secondary {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.overdue-btn-secondary:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.resv-btn-primary:disabled,
+.overdue-btn-primary:disabled,
+.resv-btn-save:disabled,
+.overdue-btn-save:disabled,
+.overdue-btn-secondary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+}
+
+/* Cảnh báo */
+.resv-alert,
+.overdue-alert {
   padding: 11px 16px;
   border-radius: 9px;
   margin-bottom: 16px;
@@ -123,64 +197,187 @@
   font-weight: 500;
 }
 
-.resv-alert--error {
+.resv-alert--error,
+.overdue-alert--error {
   background: #fef2f2;
   color: #b91c1c;
   border: 1px solid #fecaca;
 }
 
-.resv-alert--success {
+.resv-alert--success,
+.overdue-alert--success {
   background: #ecfdf5;
   color: #047857;
   border: 1px solid #a7f3d0;
 }
 
-.resv-table-wrap {
+/* Bảng dữ liệu */
+.resv-table-wrap,
+.overdue-table-wrap {
+  width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-radius: 10px;
   border: 1px solid #e2e8f0;
+  background: #ffffff;
+  box-sizing: border-box;
 }
 
-.resv-table {
+.resv-table,
+.overdue-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13.5px;
 }
 
 .resv-table th,
-.resv-table td {
-  padding: 12px 14px;
+.resv-table td,
+.overdue-table th,
+.overdue-table td {
+  padding: 11px 14px;
   border-bottom: 1px solid #e2e8f0;
   vertical-align: middle;
 }
 
-.resv-table thead th {
+.resv-table thead th,
+.overdue-table thead th {
   background: #f1f5f9;
   color: #1e293b;
   text-align: left;
   font-weight: 700;
-  font-size: 12.5px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
-.resv-table tbody tr:hover {
+.resv-table tbody tr:hover,
+.overdue-table tbody tr:hover {
   background: #f8fafc;
 }
 
-.resv-empty {
+.resv-empty,
+.overdue-empty {
   padding: 24px !important;
   text-align: center;
   color: #64748b;
 }
 
-.resv-bold {
+.resv-bold,
+.overdue-bold {
   font-weight: 600;
   color: #0f172a;
 }
 
-.resv-sub {
+.resv-sub,
+.overdue-sub {
   font-size: 12px;
   color: #64748b;
   margin-top: 2px;
+}
+
+/* Modal Lịch sử: thu nhỏ gọn và đẩy xuống dưới thanh header */
+.overdue-modal-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+  background: rgba(15, 23, 42, 0.48) !important;
+  backdrop-filter: blur(3px);
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  padding: 144px 16px 24px !important;
+  overflow-y: auto !important;
+  box-sizing: border-box !important;
+}
+
+.overdue-modal.resv-history-modal {
+  position: relative !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: min(960px, 95vw) !important;
+  height: auto !important;
+  max-height: 56vh !important;
+  margin: 0 auto !important;
+  transform: none !important;
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+.overdue-modal-header {
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  gap: 12px !important;
+  padding: 11px 18px !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  background: #f8fafc !important;
+  flex-shrink: 0 !important;
+}
+
+.overdue-modal-title {
+  margin: 0 !important;
+  font-size: clamp(15.5px, 1.8vw, 18px) !important;
+  font-weight: 700 !important;
+  color: #064e3b !important;
+}
+
+.overdue-modal-toolbar {
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  gap: 8px 10px !important;
+  flex-wrap: wrap !important;
+  padding: 9px 18px !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  background: #ffffff !important;
+  flex-shrink: 0 !important;
+}
+
+.overdue-modal-toolbar .overdue-input {
+  flex: 0 1 220px;
+  min-width: 165px;
+}
+
+.overdue-modal-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 18px 14px !important;
+  box-sizing: border-box !important;
+}
+
+@media (max-width: 640px) {
+  .resv-create-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .overdue-filter-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .overdue-modal-backdrop {
+    padding: 128px 10px 16px !important;
+  }
+
+  .overdue-modal.resv-history-modal {
+    width: 96vw !important;
+    max-height: 58vh !important;
+    border-radius: 12px !important;
+  }
+
+  .overdue-modal-header,
+  .overdue-modal-toolbar,
+  .overdue-modal-body {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
 }
