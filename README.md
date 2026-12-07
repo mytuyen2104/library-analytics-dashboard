@@ -75,25 +75,25 @@ library-analytics-dashboard/
 │   │   └── helpers.js              # Đồng bộ quá hạn 60 ngày, sinh mã tự động, xử lý JSON kho
 │   ├── services/
 │   │   └── emailService.js         # Dịch vụ Nodemailer gửi email cấp thẻ, mượn, trả, gia hạn & nhắc hạn
-│   ├── routes/
-│   │   ├── authRoutes.js           # API xác thực đăng nhập (/api/auth)
+│   │   ├── routes/
+│   │   ├── authRoutes.js           # API xác thực đăng nhập quản trị (/api/auth)
 │   │   ├── bookRoutes.js           # API kho sách, kiểm tra trùng, xóa & chi tiết kho (/api/sach)
-│   │   ├── readerRoutes.js         # API hồ sơ độc giả & gửi email nhắc hạn (/api/doc-gia)
+│   │   ├── chatRoutes.js           # API Trợ lý ảo Gemini Text-to-SQL (/api/chat)
 │   │   ├── loanRoutes.js           # API lập phiếu mượn 60 ngày, trả sách & gia hạn (/api/muon-tra)
-│   │   └── chatRoutes.js           # API Trợ lý ảo Gemini Text-to-SQL (/api/chat)
+│   │   ├── overdueRoutes.js        # API theo dõi phiếu quá hạn & xử lý vi phạm (/api/qua-han)
+│   │   ├── procurementRoutes.js    # API quản lý đợt nhập bổ sung & chốt kho (/api/dot-nhap)
+│   │   ├── readerPortalRoutes.js   # API cổng độc giả, đặt sách online & thông báo (/api/reader-portal)
+│   │   ├── readerRoutes.js         # API quản lý hồ sơ độc giả & gửi email nhắc hạn (/api/doc-gia)
+│   │   ├── reservationRoutes.js    # API xử lý yêu cầu đặt trước sách (/api/dat-truoc)
+│   │   └── stocktakingRoutes.js    # API kiểm kê & đề xuất/duyệt thanh lý tài liệu (/api/kiem-ke)
 │   ├── server.js                   # Điểm khởi chạy chính của Backend
-│   ├── inventory-history.json      # Nhật ký lịch sử thêm / nhập bổ sung kho sách
-│   ├── .env                        # Biến môi trường (DB, GEMINI_API_KEY, MAIL_USER, ADMIN_ACCOUNTS)
+│   ├── inventory-history.json
+│   ├── .env                        # Biến môi trường
 │   └── package.json                # Cấu hình thư viện Backend
 ├── dashboard/                      # Lưu trữ cấu hình Metabase BI
 │   ├── metabase.db.mv.db           # Dữ liệu Dashboard, biểu đồ và cấu hình chia sẻ
 │   ├── metabase.db.trace.db        # Nhật ký hoạt động của Metabase
 │   └── README.md                   # Hướng dẫn kỹ thuật phân hệ Dashboard
-├── data/                           # Tập dữ liệu khởi tạo tham chiếu (.csv, UTF-8)
-│   ├── Sach.csv                    # Dữ liệu khởi tạo đầu sách
-│   ├── DocGia.csv                  # Dữ liệu khởi tạo hồ sơ độc giả
-│   ├── MuonTra.csv                 # Dữ liệu khởi tạo giao dịch mượn trả sách
-│   └── TruyCapDienTu.csv           # Dữ liệu khởi tạo truy cập học liệu số (lưu trữ tham chiếu)
 ├── database/                       # Tập lệnh khởi tạo & cập nhật cơ sở dữ liệu
 │   ├── schema.sql                  # DDL khởi tạo cấu trúc bảng ban đầu
 │   └── schema_full.sql             # Script cấu trúc & dữ liệu xuất từ LibraryAnalyticsDB
