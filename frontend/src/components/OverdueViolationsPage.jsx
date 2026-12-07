@@ -22,10 +22,16 @@ const STATUS_EDIT_OPTIONS = [
 
 const PAGE_SIZE = 25;
 
-const cleanContactText = (val) => {
+const cleanEmailText = (val) => {
   if (!val) return 'Chưa cập nhật';
   const s = String(val).trim();
-  if (!s || s.includes('Chua c?p nh?t') || s.includes('Chưa c?p nh?t')) {
+  if (
+    !s ||
+    s === '-' ||
+    s.toLowerCase() === 'null' ||
+    s.includes('Chua c?p nh?t') ||
+    s.includes('Chưa c?p nh?t')
+  ) {
     return 'Chưa cập nhật';
   }
   return s;
@@ -157,8 +163,7 @@ export default function OverdueViolationsPage() {
       'Thời gian': formatDateTime(h.NgayThucHien),
       'Mã phiếu': h.MaMuon || '',
       'Mã độc giả': h.MaDocGia || '',
-      'Họ tên': h.HoTen || '',
-      'Email': cleanContactText(h.Email),
+      'Email': cleanEmailText(h.Email),
       'Mã sách': h.MaSach || '',
       'Tên sách': h.TenSach || '',
       'Số ngày trễ': h.SoNgayTreHan ?? 0,
@@ -285,7 +290,7 @@ export default function OverdueViolationsPage() {
 
       const info = data.item;
       const bookSummary = info
-        ? ` — Sách quá hạn: "${info.TenSach}" (${info.MaSach}), độc giả ${info.HoTen || info.MaDocGia} (${info.MaDocGia}), trễ ${info.SoNgayTreHan ?? 0} ngày, hạn/trả: ${info.NgayTra ? String(info.NgayTra).slice(0, 10) : '-'}`
+        ? ` — Sách quá hạn: "${info.TenSach}" (${info.MaSach}), độc giả ${info.MaDocGia}, trễ ${info.SoNgayTreHan ?? 0} ngày, hạn/trả: ${info.NgayTra ? String(info.NgayTra).slice(0, 10) : '-'}`
         : '';
 
       let mailStatus = '';
@@ -394,8 +399,8 @@ export default function OverdueViolationsPage() {
               <thead>
                 <tr>
                   <th>Mã phiếu</th>
-                  <th>Độc giả</th>
-                  <th>Liên hệ</th>
+                  <th>Mã độc giả</th>
+                  <th>Email</th>
                   <th>Đầu sách</th>
                   <th>Hạn / Ngày trả</th>
                   <th>Số ngày trễ</th>
@@ -420,14 +425,8 @@ export default function OverdueViolationsPage() {
                     return (
                       <tr key={row.MaMuon}>
                         <td className="overdue-bold">{row.MaMuon}</td>
-                        <td>
-                          <div className="overdue-bold">{row.HoTen || row.MaDocGia}</div>
-                          <div className="overdue-sub">{row.MaDocGia}</div>
-                        </td>
-                        <td>
-                          <div>{cleanContactText(row.SoDienThoai)}</div>
-                          <div className="overdue-sub">{cleanContactText(row.Email)}</div>
-                        </td>
+                        <td className="overdue-bold">{row.MaDocGia || '-'}</td>
+                        <td>{cleanEmailText(row.Email)}</td>
                         <td>
                           <div className="overdue-bold">{row.TenSach}</div>
                           <div className="overdue-sub">{row.MaSach}</div>
@@ -519,7 +518,6 @@ export default function OverdueViolationsPage() {
               <thead>
                 <tr>
                   <th>Mã độc giả</th>
-                  <th>Họ tên</th>
                   <th>Email</th>
                   <th>Số phiếu quá hạn</th>
                   <th>Trễ cao nhất</th>
@@ -528,16 +526,15 @@ export default function OverdueViolationsPage() {
               <tbody>
                 {blockedReaders.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="overdue-empty">
+                    <td colSpan="4" className="overdue-empty">
                       Hiện không có độc giả nào bị hạn chế mượn mới.
                     </td>
                   </tr>
                 ) : (
                   blockedReaders.map((r) => (
                     <tr key={r.MaDocGia}>
-                      <td className="overdue-bold">{r.MaDocGia}</td>
-                      <td>{r.HoTen || r.MaDocGia}</td>
-                      <td>{cleanContactText(r.Email)}</td>
+                      <td className="overdue-bold">{r.MaDocGia || '-'}</td>
+                      <td>{cleanEmailText(r.Email)}</td>
                       <td>{r.SoPhieuQuaHan}</td>
                       <td>
                         <span className="overdue-days">{r.TreCaoNhat ?? 0} ngày</span>
@@ -648,12 +645,12 @@ export default function OverdueViolationsPage() {
                       <tr>
                         <th>Thời gian</th>
                         <th>Mã phiếu</th>
-                        <th>Độc giả</th>
+                        <th>Mã độc giả</th>
+                        <th>Email</th>
                         <th>Đầu sách</th>
                         <th>Trễ</th>
                         <th>Trạng thái</th>
                         <th>Ghi chú</th>
-                        <th>Email</th>
                         <th>Xóa</th>
                       </tr>
                     </thead>
@@ -669,10 +666,8 @@ export default function OverdueViolationsPage() {
                           <tr key={h.Id}>
                             <td>{formatDateTime(h.NgayThucHien)}</td>
                             <td className="overdue-bold">{h.MaMuon}</td>
-                            <td>
-                              <div className="overdue-bold">{h.HoTen || h.MaDocGia || '-'}</div>
-                              <div className="overdue-sub">{h.MaDocGia || '-'}</div>
-                            </td>
+                            <td className="overdue-bold">{h.MaDocGia || '-'}</td>
+                            <td>{cleanEmailText(h.Email)}</td>
                             <td>
                               <div className="overdue-bold">{h.TenSach || '-'}</div>
                               <div className="overdue-sub">{h.MaSach || '-'}</div>
@@ -682,7 +677,6 @@ export default function OverdueViolationsPage() {
                             </td>
                             <td className="overdue-bold">{h.TrangThaiXuLy}</td>
                             <td>{h.GhiChu || '-'}</td>
-                            <td>{h.TrangThaiGuiEmail || '-'}</td>
                             <td>
                               <button
                                 type="button"
