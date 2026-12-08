@@ -2,28 +2,10 @@ const express = require('express');
 const router = express.Router();
 const { sql, getPool } = require('../config/db');
 
-async function ensureProcurementTable(pool) {
-  await pool.request().query(`
-    IF OBJECT_ID('dbo.DotNhapBoSung', 'U') IS NULL
-    BEGIN
-      CREATE TABLE dbo.DotNhapBoSung (
-        Id INT IDENTITY(1,1) PRIMARY KEY,
-        MaDotNhap VARCHAR(50) NOT NULL,
-        TenDot NVARCHAR(200) NOT NULL,
-        NgayLap DATETIME NOT NULL DEFAULT GETDATE(),
-        GhiChu NVARCHAR(500) NULL,
-        TrangThai NVARCHAR(50) NOT NULL DEFAULT N'Nháp',
-        NgayHoanTat DATETIME NULL
-      );
-    END;
-  `);
-}
-
 // GET /api/dot-nhap
 router.get('/', async (req, res) => {
   try {
     const pool = await getPool();
-    await ensureProcurementTable(pool);
 
     const suggestionsResult = await pool.request().query(`
       SELECT TOP 10
@@ -43,22 +25,28 @@ router.get('/', async (req, res) => {
       ORDER BY COUNT(mt.MaMuon) DESC, ISNULL(s.SoBanHienCo, 0) ASC;
     `);
 
-    const batchesResult = await pool.request().query(`
+    const detailsResult = await pool.request().query(`
       SELECT
-        Id,
-        MaDotNhap AS MaDot,
-        TenDot,
-        NgayLap,
-        ISNULL(GhiChu, N'') AS GhiChu,
-        TrangThai,
-        NgayHoanTat
-      FROM dbo.DotNhapBoSung
-      ORDER BY Id DESC;
+        ct.Id,
+        ct.DotNhapId,
+        dn.MaDotNhap AS MaDot,
+        ISNULL(dn.TenDot, dn.MaDotNhap) AS TenDot,
+        ct.MaSach,
+        ISNULL(s.TenSach, N'') AS TenSach,
+        ISNULL(ct.SoLuongNhap, 1) AS SoLuongNhap,
+        ISNULL(ct.GhiChu, N'') AS GhiChu,
+        ISNULL(dn.TrangThai, N'Nháp') AS TrangThai,
+        dn.NgayLap,
+        dn.NgayHoanTat
+      FROM dbo.ChiTietDotNhap ct
+      INNER JOIN dbo.DotNhapBoSung dn ON ct.DotNhapId = dn.Id
+      LEFT JOIN dbo.Sach s ON ct.MaSach = s.MaSach
+      ORDER BY ct.Id DESC;
     `);
 
     res.json({
       suggestions: suggestionsResult.recordset,
-      batches: batchesResult.recordset,
+      batches: detailsResult.recordset,
     });
   } catch (err) {
     console.error('GET /api/dot-nhap error:', err);
@@ -66,75 +54,169 @@ router.get('/', async (req, res) => {
   }
 });
 
-// POST /api/dot-nhap
-router.post('/', async (req, res) => {
+// POST /api/dot-nhap/luu-ky — Lưu 1 lượt tất cả sách trong kỳ
+router.post('/luu-ky', async (req, res) => {
+  const pool = await getPool();
+  const tx = new sql.Transaction(pool);
+
   try {
-    const { maDot, tenDot, maSach = '', soLuongNhap = 1, ghiChu = '', trangThai = 'Nháp' } = req.body;
+    const { maDot, tenDot, trangThai = 'Nháp', items = [] } = req.body;
+    const cleanMaDot = String(maDot || '').trim() || `DN${Date.now().toString().slice(-8)}`;
+    const cleanTenDot = String(tenDot || 'Đợt nhập bổ sung').trim();
     const validStatus = trangThai === 'Đã chốt' ? 'Đã chốt' : 'Nháp';
-    const pool = await getPool();
-    await ensureProcurementTable(pool);
 
-    const maDotNhap = maDot && String(maDot).trim()
-      ? String(maDot).trim()
-      : `DN${Date.now().toString().slice(-8)}`;
-    const ghiChuText = String(
-      ghiChu || (maSach ? `Sách ${maSach} - SL: ${soLuongNhap}` : '')
-    ).trim();
+    await tx.begin();
 
-    const exists = await pool.request()
-      .input('checkMa', sql.VarChar(50), maDotNhap)
-      .query(`SELECT COUNT(*) AS cnt FROM dbo.DotNhapBoSung WHERE MaDotNhap = @checkMa;`);
-
-    const request = pool.request();
-    request.input('maDotNhap', sql.VarChar(50), maDotNhap);
-    request.input('tenDot', sql.NVarChar(200), String(tenDot || 'Đợt nhập bổ sung').trim());
-    request.input('ghiChu', sql.NVarChar(500), ghiChuText);
-    request.input('trangThai', sql.NVarChar(50), validStatus);
-
-    if (exists.recordset[0].cnt > 0) {
-      await request.query(`
-        UPDATE dbo.DotNhapBoSung
-        SET
-          TenDot = @tenDot,
-          GhiChu = @ghiChu,
-          TrangThai = @trangThai,
-          NgayHoanTat = CASE WHEN @trangThai = N'Đã chốt' THEN GETDATE() ELSE NgayHoanTat END
+    const batchRes = await new sql.Request(tx)
+      .input('maDotNhap', sql.VarChar(50), cleanMaDot)
+      .query(`
+        SELECT Id, TrangThai
+        FROM dbo.DotNhapBoSung WITH (UPDLOCK, ROWLOCK)
         WHERE MaDotNhap = @maDotNhap;
       `);
-    } else {
-      await request.query(`
-        INSERT INTO dbo.DotNhapBoSung (MaDotNhap, TenDot, NgayLap, GhiChu, TrangThai, NgayHoanTat)
-        VALUES (@maDotNhap, @tenDot, GETDATE(), @ghiChu, @trangThai, CASE WHEN @trangThai = N'Đã chốt' THEN GETDATE() ELSE NULL END);
-      `);
+
+    if (batchRes.recordset.length > 0 && batchRes.recordset[0].TrangThai === 'Đã chốt') {
+      await tx.rollback();
+      return res.status(409).json({ message: 'Kỳ nhập bổ sung này đã chốt, không thể cập nhật lại.' });
     }
 
-    res.status(201).json({ message: `Đã lưu đợt nhập (${validStatus})`, maDot: maDotNhap });
+    let dotNhapId;
+    if (batchRes.recordset.length === 0) {
+      const insertRes = await new sql.Request(tx)
+        .input('maDotNhap', sql.VarChar(50), cleanMaDot)
+        .input('tenDot', sql.NVarChar(200), cleanTenDot)
+        .input('trangThai', sql.NVarChar(50), validStatus)
+        .query(`
+          INSERT INTO dbo.DotNhapBoSung (MaDotNhap, TenDot, NgayLap, TrangThai)
+          OUTPUT INSERTED.Id
+          VALUES (@maDotNhap, @tenDot, GETDATE(), @trangThai);
+        `);
+      dotNhapId = insertRes.recordset[0].Id;
+    } else {
+      dotNhapId = batchRes.recordset[0].Id;
+      await new sql.Request(tx)
+        .input('id', sql.Int, dotNhapId)
+        .input('tenDot', sql.NVarChar(200), cleanTenDot)
+        .query(`
+          UPDATE dbo.DotNhapBoSung
+          SET TenDot = @tenDot
+          WHERE Id = @id;
+        `);
+    }
+
+    await new sql.Request(tx)
+      .input('dotNhapId', sql.Int, dotNhapId)
+      .query(`DELETE FROM dbo.ChiTietDotNhap WHERE DotNhapId = @dotNhapId;`);
+
+    for (const item of items) {
+      const bookCode = String(item.maSach || '').trim();
+      if (!bookCode) continue;
+      const qty = Math.max(1, Math.floor(Number(item.soLuongNhap ?? 1)));
+
+      await new sql.Request(tx)
+        .input('dotNhapId', sql.Int, dotNhapId)
+        .input('maSach', sql.VarChar(50), bookCode)
+        .input('soLuongNhap', sql.Int, qty)
+        .input('ghiChu', sql.NVarChar(500), String(item.ghiChu || '').trim())
+        .query(`
+          INSERT INTO dbo.ChiTietDotNhap (DotNhapId, MaSach, SoLuongNhap, GhiChu)
+          VALUES (@dotNhapId, @maSach, @soLuongNhap, @ghiChu);
+        `);
+    }
+
+    await tx.commit();
+    res.status(200).json({ message: 'Đã lưu toàn bộ sách trong kỳ', maDot: cleanMaDot, dotNhapId });
   } catch (err) {
-    console.error('POST /api/dot-nhap error:', err);
-    res.status(500).json({ message: 'Lỗi lưu đợt nhập bổ sung', error: err.message });
+    try {
+      await tx.rollback();
+    } catch {}
+    console.error('POST /api/dot-nhap/luu-ky error:', err);
+    res.status(500).json({ message: 'Lỗi lưu kỳ nhập bổ sung', error: err.message });
   }
 });
 
-// PUT /api/dot-nhap/:maDot/chot
+// PUT /api/dot-nhap/:maDot/chot — Chốt nguyên cả kỳ 1 lần duy nhất
 router.put('/:maDot/chot', async (req, res) => {
+  const pool = await getPool();
+  const tx = new sql.Transaction(pool);
+
   try {
-    const { maDot } = req.params;
-    const pool = await getPool();
-    await ensureProcurementTable(pool);
+    const cleanMaDot = String(req.params.maDot || '').trim();
+    await tx.begin();
 
-    const request = pool.request();
-    request.input('maDot', sql.VarChar(50), maDot);
+    const batchRes = await new sql.Request(tx)
+      .input('maDotNhap', sql.VarChar(50), cleanMaDot)
+      .query(`
+        SELECT Id, TrangThai
+        FROM dbo.DotNhapBoSung WITH (UPDLOCK, ROWLOCK)
+        WHERE MaDotNhap = @maDotNhap;
+      `);
 
-    await request.query(`
-      UPDATE dbo.DotNhapBoSung
-      SET TrangThai = N'Đã chốt', NgayHoanTat = GETDATE()
-      WHERE MaDotNhap = @maDot;
-    `);
+    if (batchRes.recordset.length > 0 && batchRes.recordset[0].TrangThai === 'Đã chốt') {
+      await tx.rollback();
+      return res.status(409).json({ message: 'Kỳ này đã được chốt trước đó.' });
+    }
 
-    res.json({ message: 'Đã chốt đợt nhập bổ sung' });
+    if (batchRes.recordset.length === 0) {
+      await new sql.Request(tx)
+        .input('maDotNhap', sql.VarChar(50), cleanMaDot)
+        .input('tenDot', sql.NVarChar(200), String(req.body?.tenDot || cleanMaDot).trim())
+        .query(`
+          INSERT INTO dbo.DotNhapBoSung (MaDotNhap, TenDot, NgayLap, TrangThai, NgayHoanTat)
+          VALUES (@maDotNhap, @tenDot, GETDATE(), N'Đã chốt', GETDATE());
+        `);
+    } else {
+      await new sql.Request(tx)
+        .input('id', sql.Int, batchRes.recordset[0].Id)
+        .query(`
+          UPDATE dbo.DotNhapBoSung
+          SET TrangThai = N'Đã chốt', NgayHoanTat = GETDATE()
+          WHERE Id = @id;
+        `);
+    }
+
+    await tx.commit();
+    res.json({ message: 'Đã chốt toàn bộ kỳ nhập bổ sung' });
   } catch (err) {
+    try {
+      await tx.rollback();
+    } catch {}
     console.error('PUT /api/dot-nhap/:maDot/chot error:', err);
-    res.status(500).json({ message: 'Lỗi chốt đợt nhập', error: err.message });
+    res.status(500).json({ message: 'Lỗi chốt kỳ nhập', error: err.message });
+  }
+});
+
+// DELETE /api/dot-nhap/:maDot
+router.delete('/:maDot', async (req, res) => {
+  const pool = await getPool();
+  const tx = new sql.Transaction(pool);
+
+  try {
+    const cleanMaDot = String(req.params.maDot || '').trim();
+    await tx.begin();
+
+    const batchRes = await new sql.Request(tx)
+      .input('maDotNhap', sql.VarChar(50), cleanMaDot)
+      .query(`SELECT Id FROM dbo.DotNhapBoSung WHERE MaDotNhap = @maDotNhap;`);
+
+    for (const row of batchRes.recordset) {
+      await new sql.Request(tx)
+        .input('dotNhapId', sql.Int, row.Id)
+        .query(`DELETE FROM dbo.ChiTietDotNhap WHERE DotNhapId = @dotNhapId;`);
+    }
+
+    await new sql.Request(tx)
+      .input('maDotNhap', sql.VarChar(50), cleanMaDot)
+      .query(`DELETE FROM dbo.DotNhapBoSung WHERE MaDotNhap = @maDotNhap;`);
+
+    await tx.commit();
+    res.json({ message: 'Đã xóa kỳ nhập bổ sung' });
+  } catch (err) {
+    try {
+      await tx.rollback();
+    } catch {}
+    console.error('DELETE /api/dot-nhap/:maDot error:', err);
+    res.status(500).json({ message: 'Lỗi xóa kỳ nhập', error: err.message });
   }
 });
 

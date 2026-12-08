@@ -1,8 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import '../styles/InventoryManagement.css';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const LOCAL_HISTORY_KEY = 'library_inventory_history_backup';
+const IMPORT_PERIODS_KEY = 'lib_import_periods_v1';
+const ACTIVE_PERIOD_META_KEY = 'lib_active_import_period_meta_v1';
+const PERIODS_UPDATED_EVENT = 'lib-import-periods-updated';
 
 const STANDARD_CATEGORIES = [
   'Công nghệ (Khoa học ứng dụng)',
@@ -15,12 +18,98 @@ const STANDARD_CATEGORIES = [
   'Văn học và tu từ văn học',
 ];
 
+const getCurrentMonthKey = (date = new Date()) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+};
+
+const getDefaultPeriodName = (monthKey = getCurrentMonthKey()) =>
+  `Kỳ nhập sách ${monthKey}`;
+
+const getActivePeriodInfo = () => {
+  const currentMonth = getCurrentMonthKey();
+  const defaultName = getDefaultPeriodName(currentMonth);
+  try {
+    const raw = localStorage.getItem(ACTIVE_PERIOD_META_KEY);
+    if (!raw) return { monthKey: currentMonth, name: defaultName };
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.monthKey === currentMonth && String(parsed.name || '').trim()) {
+      return { monthKey: currentMonth, name: String(parsed.name).trim() };
+    }
+    return { monthKey: currentMonth, name: defaultName };
+  } catch {
+    return { monthKey: currentMonth, name: defaultName };
+  }
+};
+
+const appendToCurrentImportPeriod = ({ maSach, tenSach, soLuongNhap, loaiHanhDong }) => {
+  const qty = Math.max(1, Math.floor(Number(soLuongNhap || 0)));
+  if (!qty) return;
+
+  const { monthKey, name: periodName } = getActivePeriodInfo();
+  const periodCode = `KS${monthKey.replace('-', '')}`;
+
+  let list = [];
+  try {
+    const raw = localStorage.getItem(IMPORT_PERIODS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) list = parsed;
+  } catch {
+    list = [];
+  }
+
+  const cleanCode = String(maSach || '').trim();
+  const sameIdx = list.findIndex(
+    (item) =>
+      String(item.TenDot || item.MaDot || '').trim() === periodName &&
+      String(item.MaSach || '').trim() === cleanCode &&
+      (item.TrangThai || 'Nháp') !== 'Đã chốt'
+  );
+
+  const nowIso = new Date().toISOString();
+  if (sameIdx >= 0) {
+    const prevQty = Number(list[sameIdx].SoLuongNhap || 0);
+    list = list.map((item, idx) =>
+      idx === sameIdx
+        ? {
+            ...item,
+            SoLuongNhap: prevQty + qty,
+            LoaiHanhDong: loaiHanhDong || item.LoaiHanhDong,
+            NgayCapNhat: nowIso,
+          }
+        : item
+    );
+  } else {
+    list = [
+      {
+        Id: Date.now() + Math.floor(Math.random() * 1000),
+        MaDot: periodCode,
+        TenDot: periodName,
+        MaSach: cleanCode,
+        TenSach: tenSach || '',
+        SoLuongNhap: qty,
+        LoaiHanhDong: loaiHanhDong || 'Nhập bổ sung kho',
+        TrangThai: 'Nháp',
+        NgayCapNhat: nowIso,
+      },
+      ...list,
+    ];
+  }
+
+  try {
+    localStorage.setItem(IMPORT_PERIODS_KEY, JSON.stringify(list));
+    window.dispatchEvent(new Event(PERIODS_UPDATED_EVENT));
+  } catch {}
+};
+
 export default function InventoryManagement() {
   const [books, setBooks] = useState([]);
   const [history, setHistory] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState('ALL'); // 'ALL' | 'OUT' | 'UNDER_10'
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [newBook, setNewBook] = useState({
     TenSach: '',
     TacGia: '',
@@ -222,15 +311,25 @@ export default function InventoryManagement() {
       const data = await res.json();
 
       if (res.ok) {
+        const addedQty = Number(newBook.SoBanHienCo);
+        const createdCode = data.MaSach || 'Mới';
         recordLocalBackup({
           id: Date.now(),
           thoiGian: new Date().toLocaleString('vi-VN'),
           loaiHanhDong: 'Thêm đầu sách mới',
-          maSach: data.MaSach || 'Mới',
+          maSach: createdCode,
           tenSach: newBook.TenSach,
-          soLuongThem: Number(newBook.SoBanHienCo),
-          tonSauNhap: Number(newBook.SoBanHienCo),
+          soLuongThem: addedQty,
+          tonSauNhap: addedQty,
         });
+        if (addedQty > 0) {
+          appendToCurrentImportPeriod({
+            maSach: createdCode,
+            tenSach: newBook.TenSach,
+            soLuongNhap: addedQty,
+            loaiHanhDong: 'Thêm đầu sách mới',
+          });
+        }
         alert(data.message || 'Đã thêm đầu sách mới vào kho!');
         setNewBook({
           TenSach: '',
@@ -269,6 +368,12 @@ export default function InventoryManagement() {
         soLuongThem: added,
         tonSauNhap: Number(book.SoBanHienCo) + added,
       });
+      appendToCurrentImportPeriod({
+        maSach: book.MaSach,
+        tenSach: book.TenSach,
+        soLuongNhap: added,
+        loaiHanhDong: 'Nhập bổ sung kho',
+      });
       fetchBooks(search);
       fetchHistory();
     }
@@ -300,10 +405,22 @@ export default function InventoryManagement() {
     }
   };
 
-  const countOut = books.filter((b) => Number(b.SoBanHienCo) === 0).length;
-  const countUnder10 = books.filter((b) => Number(b.SoBanHienCo) < 10).length;
+  const availableCategories = useMemo(() => {
+    const extra = books
+      .map((b) => String(b.TheLoai || '').trim())
+      .filter((cat) => cat && !STANDARD_CATEGORIES.includes(cat));
+    return [...STANDARD_CATEGORIES, ...Array.from(new Set(extra))];
+  }, [books]);
 
-  const displayedBooks = books
+  const categoryScopedBooks = useMemo(() => {
+    if (categoryFilter === 'ALL') return books;
+    return books.filter((b) => String(b.TheLoai || '').trim() === categoryFilter);
+  }, [books, categoryFilter]);
+
+  const countOut = categoryScopedBooks.filter((b) => Number(b.SoBanHienCo) === 0).length;
+  const countUnder10 = categoryScopedBooks.filter((b) => Number(b.SoBanHienCo) < 10).length;
+
+  const displayedBooks = categoryScopedBooks
     .filter((b) => {
       const qty = Number(b.SoBanHienCo);
       if (stockFilter === 'OUT') return qty === 0;
@@ -473,7 +590,7 @@ export default function InventoryManagement() {
           </div>
         )}
 
-        {/* Thanh tìm kiếm + Bộ lọc sách thiếu / dưới 10 cuốn */}
+        {/* Thanh tìm kiếm + Lọc thể loại + Bộ lọc sách thiếu / dưới 10 cuốn */}
         <div className="inv-toolbar">
           <input
             type="text"
@@ -486,6 +603,21 @@ export default function InventoryManagement() {
             className="inv-input inv-search-input"
           />
 
+          <select
+            aria-label="Lọc theo thể loại"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="inv-input"
+            style={{ minWidth: '220px' }}
+          >
+            <option value="ALL">Tất cả thể loại</option>
+            {availableCategories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+
           <div className="inv-filter-group">
             <button
               type="button"
@@ -494,7 +626,7 @@ export default function InventoryManagement() {
                 stockFilter === 'ALL' ? 'is-active' : ''
               }`}
             >
-              Tất cả ({books.length})
+              Tất cả ({categoryScopedBooks.length})
             </button>
 
             <button
@@ -536,7 +668,7 @@ export default function InventoryManagement() {
               {displayedBooks.length === 0 ? (
                 <tr>
                   <td colSpan="7" className="inv-table-empty">
-                    Không có đầu sách nào thuộc mức tồn kho này.
+                    Không có đầu sách nào khớp với bộ lọc hiện tại.
                   </td>
                 </tr>
               ) : (
