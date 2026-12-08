@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import '../styles/ProcurementBatchesPage.css';
 
 const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -7,22 +7,59 @@ const API_URL = TRIMMED_API_URL.endsWith('/api')
   ? TRIMMED_API_URL
   : `${TRIMMED_API_URL}/api`;
 
-const STORAGE_KEY = 'lib_procurement_fallback_v1';
+const PERIODS_KEY = 'lib_import_periods_v1';
+const ACTIVE_PERIOD_META_KEY = 'lib_active_import_period_meta_v1';
+const PERIODS_UPDATED_EVENT = 'lib-import-periods-updated';
 
-const getDefaultBatchName = () => `Đợt nhập bổ sung ${new Date().toISOString().slice(0, 7)}`;
+const getCurrentMonthKey = (date = new Date()) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+};
 
-const readLocal = () => {
+const getDefaultBatchName = (monthKey = getCurrentMonthKey()) =>
+  `Kỳ nhập sách ${monthKey}`;
+
+const getInitialPeriodName = () => {
+  const currentMonth = getCurrentMonthKey();
+  const fallbackName = getDefaultBatchName(currentMonth);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : { suggestions: [], batches: [] };
+    const raw = localStorage.getItem(ACTIVE_PERIOD_META_KEY);
+    if (!raw) return fallbackName;
+    const meta = JSON.parse(raw);
+    if (meta && meta.monthKey === currentMonth && String(meta.name || '').trim()) {
+      return String(meta.name).trim();
+    }
+    return fallbackName;
   } catch {
-    return { suggestions: [], batches: [] };
+    return fallbackName;
   }
 };
 
-const writeLocal = (payload) => {
+const saveActivePeriodMeta = (name) => {
+  const currentMonth = getCurrentMonthKey();
+  const cleanName = String(name || '').trim() || getDefaultBatchName(currentMonth);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    localStorage.setItem(
+      ACTIVE_PERIOD_META_KEY,
+      JSON.stringify({ monthKey: currentMonth, name: cleanName })
+    );
+  } catch {}
+};
+
+const readPeriodsLocal = () => {
+  try {
+    const raw = localStorage.getItem(PERIODS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writePeriodsLocal = (list) => {
+  try {
+    localStorage.setItem(PERIODS_KEY, JSON.stringify(list));
   } catch {}
 };
 
@@ -83,98 +120,54 @@ const getBatchGroupKey = (b) =>
   String(b.TenDot || b.MaDot || getDefaultBatchName()).trim();
 
 export default function ProcurementBatchesPage() {
-  const [suggestions, setSuggestions] = useState([]);
   const [batches, setBatches] = useState([]);
-  const [itemEdits, setItemEdits] = useState({});
   const [expandedBatches, setExpandedBatches] = useState({});
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [tenDot, setTenDot] = useState(getDefaultBatchName());
-  const [loading, setLoading] = useState(false);
+  const [tenDot, setTenDot] = useState(() => getInitialPeriodName());
   const [feedback, setFeedback] = useState({ type: '', text: '' });
 
-  const getItemKey = (b, idx = 0) => b.Id ?? `${b.MaDot || 'DOT'}-${b.MaSach || 'ITEM'}-${idx}`;
+  const getItemKey = (b, idx = 0) =>
+    String(b.Id ?? `${getBatchGroupKey(b)}::${b.MaSach || 'ITEM'}::${idx}`);
 
-  const initItemEdits = (list) => {
-    const next = {};
-    list.forEach((b, idx) => {
-      const key = getItemKey(b, idx);
-      next[key] = {
-        maSach: b.MaSach || '',
-        tenSach: b.TenSach || '',
-        soLuongNhap: Number(b.SoLuongNhap ?? 1),
-        trangThai: b.TrangThai || 'Nháp',
-      };
+  const refreshFromStorage = useCallback(() => {
+    const expectedPeriod = getInitialPeriodName();
+    setTenDot((prev) => {
+      const currentMonth = getCurrentMonthKey();
+      const defaultName = getDefaultBatchName(currentMonth);
+      if (!prev.trim() || prev.trim() === defaultName || !prev.includes(currentMonth)) {
+        return expectedPeriod;
+      }
+      return prev;
     });
-    setItemEdits(next);
-  };
 
-  const findBookTitle = (maSach, fallbackTitle = '') => {
-    if (fallbackTitle) return fallbackTitle;
-    const found = suggestions.find((s) => s.MaSach === maSach);
-    return found?.TenSach || '';
-  };
-
-  const loadData = async ({ keepFeedback = false, preserveLocalBatches = false } = {}) => {
-    setLoading(true);
-    if (!keepFeedback) setFeedback({ type: '', text: '' });
-    try {
-      const res = await fetch(`${API_URL}/dot-nhap`);
-      const text = await res.text();
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        throw new Error('API chưa kết nối — đang dùng dữ liệu cục bộ');
-      }
-      if (!res.ok) throw new Error(data.message || 'Lỗi tải dữ liệu đợt nhập');
-
-      const sug = Array.isArray(data.suggestions) ? data.suggestions : [];
-      const local = readLocal();
-      const apiBat = (Array.isArray(data.batches) ? data.batches : []).filter(
-        (b) => String(b.MaSach || '').trim() !== ''
+    const localRows = readPeriodsLocal().filter(
+      (x) => String(x.MaSach || '').trim() !== ''
+    );
+    setBatches(localRows);
+    if (localRows.length > 0) {
+      const firstKey = getBatchGroupKey(localRows[0]);
+      setExpandedBatches((prev) =>
+        Object.keys(prev).length === 0 ? { [firstKey]: true } : prev
       );
-
-      let bat = apiBat;
-      if (preserveLocalBatches && (local.batches || []).length > 0) {
-        const mergedMap = new Map();
-        apiBat.forEach((item) => {
-          mergedMap.set(`${getBatchGroupKey(item)}::${item.MaSach}`, item);
-        });
-        (local.batches || []).forEach((item) => {
-          const k = `${getBatchGroupKey(item)}::${item.MaSach}`;
-          if (!mergedMap.has(k)) {
-            mergedMap.set(k, item);
-          }
-        });
-        bat = Array.from(mergedMap.values());
-      } else if (bat.length === 0 && (local.batches || []).length > 0) {
-        bat = local.batches;
-      }
-
-      writeLocal({ suggestions: sug, batches: bat });
-      setSuggestions(sug);
-      setBatches(bat);
-      initItemEdits(bat);
-    } catch (err) {
-      const local = readLocal();
-      const sug = local.suggestions || [];
-      const bat = (local.batches || []).filter((b) => String(b.MaSach || '').trim() !== '');
-      setSuggestions(sug);
-      setBatches(bat);
-      initItemEdits(bat);
-      setFeedback({ type: 'error', text: err.message });
-    } finally {
-      setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    refreshFromStorage();
+    window.addEventListener(PERIODS_UPDATED_EVENT, refreshFromStorage);
+    window.addEventListener('focus', refreshFromStorage);
+    return () => {
+      window.removeEventListener(PERIODS_UPDATED_EVENT, refreshFromStorage);
+      window.removeEventListener('focus', refreshFromStorage);
+    };
+  }, [refreshFromStorage]);
+
+  useEffect(() => {
+    saveActivePeriodMeta(tenDot);
+  }, [tenDot]);
 
   const groupedBatches = React.useMemo(() => {
     const map = new Map();
-    batches.forEach((b, idx) => {
+    batches.forEach((b) => {
       const cleanCode = String(b.MaSach || '').trim();
       if (!cleanCode) return;
       const batchName = getBatchGroupKey(b);
@@ -184,224 +177,54 @@ export default function ProcurementBatchesPage() {
           maDot: b.MaDot || batchName,
           items: [],
           totalQty: 0,
-          status: 'Đã chốt',
         });
       }
       const grp = map.get(batchName);
-      const itemKey = getItemKey(b, idx);
       const qty = Math.max(1, Number(b.SoLuongNhap ?? 1));
-      const st = b.TrangThai || 'Nháp';
+
       grp.items.push({
         ...b,
         MaSach: cleanCode,
-        TenSach: findBookTitle(cleanCode, b.TenSach),
+        TenSach: b.TenSach || 'Sách nhập kho',
         SoLuongNhap: qty,
-        _itemKey: itemKey,
       });
       grp.totalQty += qty;
-      if (st !== 'Đã chốt') {
-        grp.status = 'Nháp';
-      }
     });
     return Array.from(map.values());
-  }, [batches, suggestions]);
-
-  const visibleGroups =
-    statusFilter === 'all'
-      ? groupedBatches
-      : groupedBatches.filter((g) => g.status === statusFilter);
+  }, [batches]);
 
   const toggleExpand = (batchName) => {
     setExpandedBatches((prev) => ({ ...prev, [batchName]: !prev[batchName] }));
   };
 
-  const upsertBatchItem = async ({
-    batchName,
-    maDot,
-    maSach,
-    tenSach = '',
-    soLuongNhap,
-    trangThai = 'Nháp',
-    existingId = null,
-    mergeIfSameBook = false,
-  }) => {
-    const cleanBatchName = String(batchName || '').trim() || getDefaultBatchName();
-    const cleanBookCode = String(maSach || '').trim();
-    const qty = Math.max(1, Math.floor(Number(soLuongNhap ?? 1)));
-
-    if (!cleanBookCode) {
-      setFeedback({ type: 'error', text: 'Mã sách không được để trống.' });
-      return;
-    }
-
-    const existingGroup = groupedBatches.find((g) => g.batchName === cleanBatchName);
-    const targetMaDot =
-      maDot ||
-      existingGroup?.maDot ||
-      `DN${new Date().toISOString().slice(0, 7).replace('-', '')}`;
-    const resolvedTitle = findBookTitle(cleanBookCode, tenSach);
-
-    const buildNextList = (sourceList) => {
-      const currentList = (Array.isArray(sourceList) ? sourceList : []).filter(
-        (item) => String(item.MaSach || '').trim() !== ''
-      );
-      const sameIdx = currentList.findIndex(
-        (item) =>
-          getBatchGroupKey(item) === cleanBatchName &&
-          String(item.MaSach || '').trim() === cleanBookCode
-      );
-
-      if (sameIdx >= 0) {
-        const prevQty = Number(currentList[sameIdx].SoLuongNhap ?? 1);
-        return currentList.map((item, i) =>
-          i === sameIdx
-            ? {
-                ...item,
-                MaDot: targetMaDot,
-                TenDot: cleanBatchName,
-                MaSach: cleanBookCode,
-                TenSach: resolvedTitle || item.TenSach || '',
-                SoLuongNhap: mergeIfSameBook ? prevQty + qty : qty,
-                TrangThai: trangThai,
-                NgayCapNhat: new Date().toISOString(),
-              }
-            : item
-        );
-      }
-
-      return [
-        {
-          Id: existingId || Date.now() + Math.floor(Math.random() * 1000),
-          MaDot: targetMaDot,
-          TenDot: cleanBatchName,
-          MaSach: cleanBookCode,
-          TenSach: resolvedTitle,
-          SoLuongNhap: qty,
-          TrangThai: trangThai,
-          NgayCapNhat: new Date().toISOString(),
-        },
-        ...currentList,
-      ];
-    };
-
-    setFeedback({ type: '', text: '' });
-    setStatusFilter('all');
-    setExpandedBatches((prev) => ({ ...prev, [cleanBatchName]: true }));
-
-    const local = readLocal();
-    const optimisticList = buildNextList(batches.length ? batches : local.batches);
-    writeLocal({ suggestions: local.suggestions || suggestions, batches: optimisticList });
-    setBatches(optimisticList);
-    initItemEdits(optimisticList);
-
-    try {
-      const res = await fetch(`${API_URL}/dot-nhap`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: existingId,
-          maDot: targetMaDot,
-          tenDot: cleanBatchName,
-          maSach: cleanBookCode,
-          tenSach: resolvedTitle,
-          soLuongNhap: qty,
-          trangThai,
-        }),
-      });
-      const text = await res.text();
-      const data = JSON.parse(text);
-      if (!res.ok) throw new Error(data.message || 'Lưu kỳ đề xuất thất bại');
-
-      setFeedback({
-        type: 'success',
-        text: `Đã đưa ${cleanBookCode}${resolvedTitle ? ` (${resolvedTitle})` : ''} — SL: ${qty} vào "${cleanBatchName}" (${trangThai}).`,
-      });
-      await loadData({ keepFeedback: true, preserveLocalBatches: true });
-    } catch {
-      setFeedback({
-        type: 'success',
-        text: `Đã đưa ${cleanBookCode}${resolvedTitle ? ` (${resolvedTitle})` : ''} — SL: ${qty} vào "${cleanBatchName}".`,
-      });
-    }
-  };
-
-  const handleUseSuggestion = async (s) => {
-    const activeBatchName = tenDot.trim() || getDefaultBatchName();
-    await upsertBatchItem({
-      batchName: activeBatchName,
-      maSach: s.MaSach,
-      tenSach: s.TenSach || '',
-      soLuongNhap: Number(s.SoLuongGoiY || 5),
-      trangThai: 'Nháp',
-      mergeIfSameBook: true,
-    });
-  };
-
-  const handleSaveDetailItem = async (grp, item) => {
-    const edit = itemEdits[item._itemKey] || {
-      maSach: item.MaSach,
-      tenSach: item.TenSach,
-      soLuongNhap: item.SoLuongNhap,
-      trangThai: item.TrangThai || 'Nháp',
-    };
-    await upsertBatchItem({
-      batchName: grp.batchName,
-      maDot: grp.maDot,
-      maSach: edit.maSach,
-      tenSach: edit.tenSach,
-      soLuongNhap: edit.soLuongNhap,
-      trangThai: edit.trangThai,
-      existingId: item.Id,
-      mergeIfSameBook: false,
-    });
-  };
-
-  const handleFinalizeBatchGroup = async (grp) => {
-    if (!window.confirm(`Chốt toàn bộ ${grp.items.length} đầu sách trong "${grp.batchName}"?`)) return;
-    for (const item of grp.items) {
-      const edit = itemEdits[item._itemKey] || {};
-      await upsertBatchItem({
-        batchName: grp.batchName,
-        maDot: grp.maDot,
-        maSach: edit.maSach || item.MaSach,
-        tenSach: edit.tenSach || item.TenSach,
-        soLuongNhap: edit.soLuongNhap ?? item.SoLuongNhap,
-        trangThai: 'Đã chốt',
-        existingId: item.Id,
-        mergeIfSameBook: false,
-      });
-    }
-  };
-
   const handleDeleteBatchGroup = async (grp) => {
-    if (!window.confirm(`Xóa kỳ đề xuất "${grp.batchName}" và toàn bộ sách bên trong?`)) return;
+    if (!window.confirm(`Xóa "${grp.batchName}" và toàn bộ sách bên trong?`)) return;
+    setFeedback({ type: '', text: '' });
     try {
       await fetch(`${API_URL}/dot-nhap/${encodeURIComponent(grp.maDot)}`, {
         method: 'DELETE',
       });
     } catch {}
     const nextBatches = batches.filter((b) => getBatchGroupKey(b) !== grp.batchName);
-    const local = readLocal();
-    writeLocal({ ...local, batches: nextBatches });
+    writePeriodsLocal(nextBatches);
     setBatches(nextBatches);
-    initItemEdits(nextBatches);
+    setFeedback({ type: 'success', text: `Đã xóa "${grp.batchName}".` });
   };
 
-  const handleDeleteSingleItem = async (grp, item) => {
+  const handleDeleteSingleItem = (grp, item, idx) => {
     if (!window.confirm(`Xóa sách ${item.MaSach} khỏi "${grp.batchName}"?`)) return;
-    const nextBatches = batches.filter((b, i) => getItemKey(b, i) !== item._itemKey);
-    const local = readLocal();
-    writeLocal({ ...local, batches: nextBatches });
+    const targetKey = getItemKey(item, idx);
+    const nextBatches = batches.filter((b, i) => getItemKey(b, i) !== targetKey);
+    writePeriodsLocal(nextBatches);
     setBatches(nextBatches);
-    initItemEdits(nextBatches);
   };
 
   const buildExportData = (targetBatchName = null) => {
     const sourceGroups = targetBatchName
       ? groupedBatches.filter((g) => g.batchName === targetBatchName)
-      : visibleGroups;
+      : groupedBatches;
 
-    const headers = ['Tên kỳ đề xuất', 'Mã kỳ', 'Mã sách', 'Tên sách', 'Số lượng', 'Trạng thái'];
+    const headers = ['Tên kỳ nhập sách', 'Mã kỳ', 'Mã sách', 'Tên sách', 'Số lượng đã nhập'];
     const bodyRows = [];
     sourceGroups.forEach((grp) => {
       grp.items.forEach((item) => {
@@ -410,8 +233,7 @@ export default function ProcurementBatchesPage() {
           grp.maDot,
           item.MaSach || '',
           item.TenSach || '',
-          Number(item.SoLuongNhap || 0),
-          item.TrangThai || 'Nháp',
+          item.SoLuongNhap,
         ]);
       });
     });
@@ -423,7 +245,7 @@ export default function ProcurementBatchesPage() {
     const suffix = targetBatchName
       ? targetBatchName.replace(/[^a-zA-Z0-9-_]+/g, '-')
       : 'tat-ca-ky';
-    downloadCsv(`de-xuat-${suffix}-${new Date().toISOString().slice(0, 10)}.csv`, [
+    downloadCsv(`ky-nhap-sach-${suffix}-${new Date().toISOString().slice(0, 10)}.csv`, [
       headers,
       ...bodyRows,
     ]);
@@ -435,7 +257,7 @@ export default function ProcurementBatchesPage() {
       ? targetBatchName.replace(/[^a-zA-Z0-9-_]+/g, '-')
       : 'tat-ca-ky';
     downloadExcel(
-      `de-xuat-${suffix}-${new Date().toISOString().slice(0, 10)}.xls`,
+      `ky-nhap-sach-${suffix}-${new Date().toISOString().slice(0, 10)}.xls`,
       headers,
       bodyRows
     );
@@ -445,15 +267,18 @@ export default function ProcurementBatchesPage() {
     <div className="proc-page">
       <div className="proc-header">
         <div>
-          <h2 className="proc-title">Đề xuất bổ sung &amp; Gợi ý sách hot</h2>
+          <h2 className="proc-title">Kỳ nhập sách</h2>
           <p className="proc-subtitle">
-            Gom nhiều đầu sách vào chung 1 kỳ đề xuất, mở kỳ để xem chi tiết từng sách, chốt kỳ hoặc xuất file (nhập kho thực tế làm tại tab Kho sách).
+            Tự động tổng hợp sách và số lượng đã nhập từ tab Kho sách vào từng kỳ (số lượng đã nhập được khóa cố định theo thực tế nhập kho).
           </p>
         </div>
       </div>
 
-      <div className="proc-card" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span className="proc-bold">Kỳ đề xuất đang chọn:</span>
+      <div
+        className="proc-card"
+        style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}
+      >
+        <span className="proc-bold">Kỳ nhập đang chọn:</span>
         <input
           type="text"
           value={tenDot}
@@ -465,243 +290,136 @@ export default function ProcurementBatchesPage() {
       </div>
 
       {feedback.text && (
-        <div className={`proc-alert ${feedback.type === 'error' ? 'proc-alert--error' : 'proc-alert--success'}`}>
+        <div
+          className={`proc-alert ${
+            feedback.type === 'error' ? 'proc-alert--error' : 'proc-alert--success'
+          }`}
+        >
           {feedback.text}
         </div>
       )}
 
-      {loading ? (
-        <p>Đang tải gợi ý và danh sách kỳ đề xuất...</p>
-      ) : (
-        <>
-          <h3 className="proc-section-title">Gợi ý sách hot nên bổ sung</h3>
-          <div className="proc-table-wrap">
-            <table className="proc-table">
-              <thead>
-                <tr>
-                  <th>Mã sách</th>
-                  <th>Tên sách</th>
-                  <th>Thể loại</th>
-                  <th>Lượt mượn</th>
-                  <th>Bản hiện có</th>
-                  <th>Gợi ý nhập</th>
-                  <th>Đề xuất</th>
-                </tr>
-              </thead>
-              <tbody>
-                {suggestions.length === 0 ? (
-                  <tr>
-                    <td colSpan="7">Chưa có dữ liệu gợi ý sách hot.</td>
-                  </tr>
-                ) : (
-                  suggestions.map((s) => (
-                    <tr key={s.MaSach}>
-                      <td className="proc-bold">{s.MaSach}</td>
-                      <td>{s.TenSach}</td>
-                      <td>{s.TheLoai}</td>
-                      <td>{s.LuotMuon}</td>
-                      <td>{s.SoBanHienCo}</td>
-                      <td className="proc-bold">{s.SoLuongGoiY}</td>
-                      <td>
-                        <button
-                          type="button"
-                          onClick={() => handleUseSuggestion(s)}
-                          className="proc-btn-mini"
-                        >
-                          + Đưa vào kỳ
-                        </button>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+          flexWrap: 'wrap',
+          marginTop: 20,
+          marginBottom: 12,
+        }}
+      >
+        <h3 className="proc-section-title" style={{ margin: 0 }}>
+          Danh sách các kỳ nhập sách
+        </h3>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => handleDownloadCsv()}
+            disabled={!groupedBatches.length}
+            className="proc-btn-download"
+          >
+            ↓ Tải tất cả kỳ (.CSV)
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDownloadExcel()}
+            disabled={!groupedBatches.length}
+            className="proc-btn-download"
+          >
+            ↓ Tải tất cả kỳ (.XLS)
+          </button>
+        </div>
+      </div>
+
+      <div className="proc-table-wrap">
+        <table className="proc-table">
+          <thead>
+            <tr>
+              <th>Kỳ nhập / Mã sách</th>
+              <th>Tên sách đã nhập / Số đầu sách</th>
+              <th>Số lượng nhập</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groupedBatches.length === 0 ? (
+              <tr>
+                <td colSpan="4">
+                  Chưa có sách nào được nhập vào kỳ. Hãy sang tab Kho sách để thêm sách hoặc bấm + Nhập thêm.
+                </td>
+              </tr>
+            ) : (
+              groupedBatches.map((grp) => {
+                const isOpen = !!expandedBatches[grp.batchName];
+                return (
+                  <React.Fragment key={grp.batchName}>
+                    <tr
+                      style={{ background: '#f8fafc', cursor: 'pointer' }}
+                      onClick={() => toggleExpand(grp.batchName)}
+                    >
+                      <td className="proc-bold">
+                        {isOpen ? '▾ ' : '▸ '}
+                        {grp.batchName}
+                      </td>
+                      <td>{grp.items.length} đầu sách</td>
+                      <td className="proc-bold">{grp.totalQty} quyển</td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <div className="proc-actions-cell">
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(grp.batchName)}
+                            className="proc-btn-mini"
+                          >
+                            {isOpen ? 'Thu gọn' : 'Mở kỳ'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadExcel(grp.batchName)}
+                            className="proc-btn-mini"
+                          >
+                            Tải kỳ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteBatchGroup(grp)}
+                            className="proc-btn-mini"
+                          >
+                            Xóa kỳ
+                          </button>
+                        </div>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
 
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 12,
-              flexWrap: 'wrap',
-              marginTop: 24,
-              marginBottom: 12,
-            }}
-          >
-            <h3 className="proc-section-title" style={{ margin: 0 }}>
-              Danh sách các kỳ đề xuất bổ sung
-            </h3>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="proc-input"
-                style={{ width: 'auto', minWidth: 180 }}
-              >
-                <option value="all">Tất cả trạng thái ({groupedBatches.length} kỳ)</option>
-                <option value="Nháp">Nháp</option>
-                <option value="Đã chốt">Đã chốt</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => handleDownloadCsv()}
-                disabled={!visibleGroups.length}
-                className="proc-btn-download"
-              >
-                ↓ Tải tất cả kỳ (.CSV)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDownloadExcel()}
-                disabled={!visibleGroups.length}
-                className="proc-btn-download"
-              >
-                ↓ Tải tất cả kỳ (.XLS)
-              </button>
-            </div>
-          </div>
-
-          <div className="proc-table-wrap">
-            <table className="proc-table">
-              <thead>
-                <tr>
-                  <th>Kỳ đề xuất / Mã sách</th>
-                  <th>Tên sách / Số đầu sách</th>
-                  <th>Số lượng</th>
-                  <th>Trạng thái</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleGroups.length === 0 ? (
-                  <tr>
-                    <td colSpan="5">Chưa có kỳ đề xuất nào.</td>
-                  </tr>
-                ) : (
-                  visibleGroups.map((grp) => {
-                    const isOpen = !!expandedBatches[grp.batchName];
-                    return (
-                      <React.Fragment key={grp.batchName}>
-                        <tr
-                          style={{ background: '#f8fafc', cursor: 'pointer' }}
-                          onClick={() => toggleExpand(grp.batchName)}
-                        >
-                          <td className="proc-bold">
-                            {isOpen ? '▾ ' : '▸ '}
-                            {grp.batchName}
+                    {isOpen &&
+                      grp.items.map((item, idx) => (
+                        <tr key={getItemKey(item, idx)}>
+                          <td style={{ paddingLeft: 28 }} className="proc-bold">
+                            {item.MaSach}
                           </td>
-                          <td>{grp.items.length} đầu sách</td>
-                          <td className="proc-bold">{grp.totalQty}</td>
-                          <td className="proc-bold">{grp.status}</td>
-                          <td onClick={(e) => e.stopPropagation()}>
-                            <div className="proc-actions-cell">
-                              <button
-                                type="button"
-                                onClick={() => toggleExpand(grp.batchName)}
-                                className="proc-btn-mini"
-                              >
-                                {isOpen ? 'Thu gọn' : 'Mở kỳ'}
-                              </button>
-                              {grp.status !== 'Đã chốt' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleFinalizeBatchGroup(grp)}
-                                  className="proc-btn-draft"
-                                >
-                                  Chốt kỳ
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleDownloadExcel(grp.batchName)}
-                                className="proc-btn-mini"
-                              >
-                                Tải kỳ
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteBatchGroup(grp)}
-                                className="proc-btn-mini"
-                              >
-                                Xóa kỳ
-                              </button>
-                            </div>
+                          <td>
+                            <strong>{item.TenSach}</strong>
+                          </td>
+                          <td className="proc-bold">{item.SoLuongNhap} quyển</td>
+                          <td>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSingleItem(grp, item, idx)}
+                              className="proc-btn-mini"
+                            >
+                              Xóa
+                            </button>
                           </td>
                         </tr>
-
-                        {isOpen &&
-                          grp.items.map((item) => {
-                            const edit = itemEdits[item._itemKey] || {
-                              maSach: item.MaSach || '',
-                              tenSach: item.TenSach || '',
-                              soLuongNhap: Number(item.SoLuongNhap ?? 1),
-                              trangThai: item.TrangThai || 'Nháp',
-                            };
-                            return (
-                              <tr key={item._itemKey}>
-                                <td style={{ paddingLeft: 28 }}>
-                                  <input
-                                    type="text"
-                                    value={edit.maSach}
-                                    onChange={(e) =>
-                                      setItemEdits((prev) => ({
-                                        ...prev,
-                                        [item._itemKey]: { ...edit, maSach: e.target.value },
-                                      }))
-                                    }
-                                    className="proc-input proc-input--sm"
-                                  />
-                                </td>
-                                <td>{edit.tenSach || item.TenSach || 'Sách bổ sung'}</td>
-                                <td>
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    value={edit.soLuongNhap}
-                                    onChange={(e) =>
-                                      setItemEdits((prev) => ({
-                                        ...prev,
-                                        [item._itemKey]: {
-                                          ...edit,
-                                          soLuongNhap: e.target.value,
-                                        },
-                                      }))
-                                    }
-                                    className="proc-input proc-input--sm"
-                                  />
-                                </td>
-                                <td>{edit.trangThai}</td>
-                                <td>
-                                  <div className="proc-actions-cell">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSaveDetailItem(grp, item)}
-                                      className="proc-btn-mini"
-                                    >
-                                      Lưu
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteSingleItem(grp, item)}
-                                      className="proc-btn-mini"
-                                    >
-                                      Xóa
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </React.Fragment>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+                      ))}
+                  </React.Fragment>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
