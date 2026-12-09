@@ -11,7 +11,7 @@
 
 Dự án **UTH Library Analytics Dashboard** được xây dựng nhằm số hóa nghiệp vụ quản trị thư viện và cổng tra cứu/đặt sách cho độc giả kết hợp phân tích dữ liệu trực quan cho **Trung tâm Thông tin – Thư viện UTH**.
 
-Hệ thống vận hành trên cơ sở dữ liệu **Microsoft SQL Server 2022** (`LibraryAnalyticsDB`), lưu trữ các bảng nghiệp vụ cốt lõi (`Sach`, `DocGia`, `MuonTra`) cùng các phân hệ quản lý mở rộng (đợt nhập bổ sung, đặt trước sách, quá hạn & xử lý vi phạm, kiểm kê & thanh lý tài liệu, thông báo/tin nhắn độc giả) và các tập dữ liệu khởi tạo mẫu trong thư mục `data/`. Thông qua sự kết hợp giữa **Metabase BI** (Docker), **Backend RESTful API & Gemini AI** (Node.js/Express) và giao diện Web **React + Vite**, hệ thống hỗ trợ cán bộ thư viện theo dõi KPI thời gian thực, thao tác mượn/trả/gia hạn/nhập bổ sung/kiểm kê/thanh lý/quản lý độc giả, gửi email thông báo tự động, phục vụ độc giả tại `/reader` và hỏi đáp dữ liệu bằng ngôn ngữ tự nhiên tiếng Việt.
+Hệ thống vận hành trên cơ sở dữ liệu **Microsoft SQL Server 2022** (`LibraryAnalyticsDB`), lưu trữ các bảng nghiệp vụ cốt lõi (`Sach`, `DocGia`, `MuonTra`) cùng các phân hệ quản lý mở rộng (kỳ nhập bổ sung, đặt trước sách, quá hạn & xử lý vi phạm, kiểm kê & thanh lý tài liệu, thông báo/tin nhắn độc giả) và các tập dữ liệu khởi tạo mẫu trong thư mục `data/`. Thông qua sự kết hợp giữa **Metabase BI** (Docker), **Backend RESTful API & Gemini AI** (Node.js/Express) và giao diện Web **React + Vite**, hệ thống hỗ trợ cán bộ thư viện theo dõi KPI thời gian thực, thao tác mượn/trả/gia hạn/nhập bổ sung/kiểm kê/thanh lý/quản lý độc giả, gửi email thông báo tự động, phục vụ độc giả tại `/reader` và hỏi đáp dữ liệu bằng ngôn ngữ tự nhiên tiếng Việt.
 
 ---
 
@@ -81,7 +81,7 @@ library-analytics-dashboard/
 │   │   ├── chatRoutes.js           # API Trợ lý ảo Gemini Text-to-SQL (/api/chat)
 │   │   ├── loanRoutes.js           # API lập phiếu mượn 60 ngày, trả sách & gia hạn (/api/muon-tra)
 │   │   ├── overdueRoutes.js        # API theo dõi phiếu quá hạn & xử lý vi phạm (/api/qua-han)
-│   │   ├── procurementRoutes.js    # API quản lý đợt nhập bổ sung & chốt kho (/api/dot-nhap)
+│   │   ├── procurementRoutes.js    # API quản lý kỳ nhập bổ sung & lưu báo cáo (/api/dot-nhap)
 │   │   ├── readerPortalRoutes.js   # API cổng độc giả, đặt sách online & thông báo (/api/reader-portal)
 │   │   ├── readerRoutes.js         # API quản lý hồ sơ độc giả & gửi email nhắc hạn (/api/doc-gia)
 │   │   ├── reservationRoutes.js    # API xử lý yêu cầu đặt trước sách (/api/dat-truoc)
@@ -179,7 +179,7 @@ Hệ thống tích hợp các nhóm chức năng thống kê BI, quản lý nghi
 | Quản lý mượn trả & Gia hạn | `/management` | SQL Transaction & Nodemailer | Lập phiếu mượn (60 ngày), khóa mượn khi có sách quá hạn, trả sách, gia hạn tối đa 1 lần/lượt (tối đa 30 ngày) và gửi email biên nhận. |
 | Quản lý kho sách | `/management` | REST API & Stock Modal | Tìm kiếm, lọc tồn kho thấp/hết bản, thêm đầu sách mới (chống trùng), nhập thêm bản sách và xuất CSV. |
 | Quản lý độc giả | `/management` | CRUD API & Email Service | Quản lý hồ sơ độc giả, kiểm tra trùng thông tin, xem lịch sử mượn, gửi email nhắc hạn và xuất CSV chuẩn UTF-8. |
-| Đợt nhập bổ sung | `/procurement-batches` | Batch Workflow & Stock Sync | Quản lý các đợt nhập bổ sung, chi tiết đầu sách và chốt đợt 1 lần duy nhất để cộng dồn tồn kho, chống cộng trùng. |
+| Kỳ nhập bổ sung | `/procurement-batches` | Batch Workflow & Stock Sync | Hiển thị những sách đã được thêm vào kho từ trang kho sách, và báo cáo theo kỳ. |
 | Đặt trước sách | `/reservations` | Reservation Workflow | Theo dõi và xử lý các yêu cầu đặt trước sách từ độc giả. |
 | Quá hạn & Xử lý vi phạm | `/overdue-violations` | Overdue & Violation Log | Theo dõi phiếu quá hạn, xử lý vi phạm và lưu lịch sử xử lý (`LichSuXuLyQuaHan`). |
 | Kiểm kê & Thanh lý tài liệu | `/stocktaking-disposal` | Stocktaking & Disposal | Quản lý đợt kiểm kê đối chiếu tồn kho, đề xuất và duyệt thanh lý tài liệu. |
