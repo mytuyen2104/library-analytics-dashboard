@@ -20,7 +20,137 @@ const STATUS_EDIT_OPTIONS = [
   'Đã xử lý',
 ];
 
+const STATUS_SORT_PRIORITY = {
+  'Chưa liên hệ': 0,
+  'Đã nhắc nhở': 1,
+  'Đã xử lý': 2,
+};
+
+const RETURNED_LOANS_STORAGE_KEY = 'lib_returned_overdue_loans_v1';
+const RETURNED_SETTLED_NOTE = 'Đã trả sách và thanh toán mức phạt';
+const FINE_PER_DAY = 1000;
 const PAGE_SIZE = 25;
+
+const getReturnedLoansMap = () => {
+  try {
+    const raw = localStorage.getItem(RETURNED_LOANS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const parseLocalDateOnly = (val) => {
+  if (!val) return null;
+  if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return null;
+    return new Date(val.getFullYear(), val.getMonth(), val.getDate());
+  }
+  const str = String(val).trim();
+  const ymdMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (ymdMatch) {
+    return new Date(
+      Number(ymdMatch[1]),
+      Number(ymdMatch[2]) - 1,
+      Number(ymdMatch[3])
+    );
+  }
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+};
+
+const getEffectiveDueDate = (row) =>
+  row?.HanTraSauGiaHan ||
+  row?.NgayHanTraMoi ||
+  row?.HanTraMoi ||
+  row?.HanTra ||
+  null;
+
+// Chỉ coi là "đã trả sách" khi mã phiếu nằm trong danh sách phiếu vừa được trả
+// hoặc trạng thái gốc của phiếu là "Đã trả"
+const isBookReturned = (row) => {
+  const code = String(row?.MaMuon || '').trim().toUpperCase();
+  const returnedMap = getReturnedLoansMap();
+  if (code && returnedMap[code]) return true;
+
+  const statusText = String(row?.TrangThai || '').trim().toLowerCase();
+  return statusText === 'đã trả';
+};
+
+const getOverdueDaysAndFine = (row, now = new Date()) => {
+  const effectiveDueRaw = getEffectiveDueDate(row);
+  const dueMidnight = parseLocalDateOnly(effectiveDueRaw);
+  const code = String(row?.MaMuon || '').trim().toUpperCase();
+  const returnedMap = getReturnedLoansMap();
+  const returned = isBookReturned(row);
+
+  const returnedAtRaw =
+    returnedMap[code]?.returnedAt || row?.NgayTraThucTe || row?.NgayTra || null;
+  const returnedMidnight =
+    returned && returnedAtRaw ? parseLocalDateOnly(returnedAtRaw) : null;
+
+  const endMidnight =
+    returned && returnedMidnight
+      ? returnedMidnight
+      : new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const msPerDay = 1000 * 60 * 60 * 24;
+  let computedDays = 0;
+
+  if (dueMidnight) {
+    computedDays = Math.max(
+      0,
+      Math.floor((endMidnight.getTime() - dueMidnight.getTime()) / msPerDay)
+    );
+  }
+
+  const overdueDays = dueMidnight
+    ? computedDays
+    : Math.max(0, Number(row?.SoNgayTreHan ?? row?.SoNgayTre ?? 0));
+  const fineAmount = overdueDays * FINE_PER_DAY;
+
+  return {
+    overdueDays,
+    fineAmount,
+    effectiveDueRaw,
+    returnedAtRaw,
+  };
+};
+
+// Chỉ cập nhật sang "Đã xử lý" và tự điền mô tả cho đúng phiếu đã được trả sách
+const applyReturnSettlement = (row) => {
+  if (!isBookReturned(row)) {
+    return {
+      ...row,
+      TrangThaiXuLy: row?.TrangThaiXuLy || 'Chưa liên hệ',
+      GhiChu: row?.GhiChu || '',
+    };
+  }
+
+  const currentNote = String(row?.GhiChu || '').trim();
+  return {
+    ...row,
+    TrangThaiXuLy: 'Đã xử lý',
+    GhiChu: currentNote || RETURNED_SETTLED_NOTE,
+  };
+};
+
+// Chưa liên hệ -> Đã nhắc nhở -> Đã xử lý (đẩy xuống cuối)
+const sortByHandlingStatus = (list) =>
+  [...list].sort((a, b) => {
+    const pa = STATUS_SORT_PRIORITY[a.TrangThaiXuLy] ?? 99;
+    const pb = STATUS_SORT_PRIORITY[b.TrangThaiXuLy] ?? 99;
+    if (pa !== pb) return pa - pb;
+
+    const daysA = getOverdueDaysAndFine(a).overdueDays;
+    const daysB = getOverdueDaysAndFine(b).overdueDays;
+    return daysB - daysA;
+  });
+
+const formatVnd = (amount) =>
+  `${Math.max(0, Number(amount || 0)).toLocaleString('vi-VN')}đ`;
 
 const cleanEmailText = (val) => {
   if (!val) return 'Chưa cập nhật';
@@ -89,11 +219,65 @@ export default function OverdueViolationsPage() {
         q: nextKeyword.trim(),
       });
       const url = `${API_URL}/qua-han?${params.toString()}`;
-      const res = await fetch(url);
+      const [res, resLoans] = await Promise.all([
+        fetch(url),
+        fetch(`${API_URL}/muon-tra`),
+      ]);
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Lỗi tải dữ liệu quá hạn');
 
-      const list = Array.isArray(data.items) ? data.items : [];
+      const activeItems = Array.isArray(data.items) ? data.items : [];
+      const existingCodes = new Set(
+        activeItems.map((r) => String(r.MaMuon || '').trim().toUpperCase())
+      );
+
+      let settledOverdueItems = [];
+      if (resLoans.ok) {
+        const allLoans = await resLoans.json();
+        const returnedMap = getReturnedLoansMap();
+        if (Array.isArray(allLoans)) {
+          settledOverdueItems = allLoans
+            .filter((loan) => {
+              const code = String(loan.MaMuon || '').trim().toUpperCase();
+              if (!code || existingCodes.has(code)) return false;
+
+              const isReturned =
+                String(loan.TrangThai || '').trim().toLowerCase() === 'đã trả' ||
+                Boolean(parseLocalDateOnly(loan.NgayTra));
+              if (!isReturned) return false;
+
+              const dueDate = parseLocalDateOnly(getEffectiveDueDate(loan));
+              const returnDate = parseLocalDateOnly(loan.NgayTra);
+              const wasOverdue =
+                Boolean(returnedMap[code]) ||
+                (dueDate && returnDate && returnDate > dueDate);
+
+              if (!wasOverdue) return false;
+
+              const kw = nextKeyword.trim().toLowerCase();
+              if (!kw) return true;
+              return (
+                code.toLowerCase().includes(kw) ||
+                String(loan.MaDocGia || '').toLowerCase().includes(kw) ||
+                String(loan.MaSach || '').toLowerCase().includes(kw) ||
+                String(loan.TenSach || '').toLowerCase().includes(kw)
+              );
+            })
+            .map((loan) => ({
+              ...loan,
+              TrangThaiXuLy: 'Đã xử lý',
+              GhiChu: String(loan.GhiChu || '').trim() || RETURNED_SETTLED_NOTE,
+            }));
+        }
+      }
+
+      const combinedRaw = [...activeItems, ...settledOverdueItems].filter((row) => {
+        if (!nextStatus || nextStatus === 'Tất cả') return true;
+        const settledRow = applyReturnSettlement(row);
+        return settledRow.TrangThaiXuLy === nextStatus;
+      });
+
+      const list = sortByHandlingStatus(combinedRaw.map(applyReturnSettlement));
       const blocked = Array.isArray(data.blockedReaders) ? data.blockedReaders : [];
 
       setItems(list);
@@ -159,18 +343,22 @@ export default function OverdueViolationsPage() {
     historyMonth && historyMonth !== 'all' ? `thang-${historyMonth}` : 'toan-bo';
 
   const buildHistoryRows = () =>
-    historyList.map((h) => ({
-      'Thời gian': formatDateTime(h.NgayThucHien),
-      'Mã phiếu': h.MaMuon || '',
-      'Mã độc giả': h.MaDocGia || '',
-      'Email': cleanEmailText(h.Email),
-      'Mã sách': h.MaSach || '',
-      'Tên sách': h.TenSach || '',
-      'Số ngày trễ': h.SoNgayTreHan ?? 0,
-      'Trạng thái xử lý': h.TrangThaiXuLy || '',
-      'Ghi chú': h.GhiChu || '',
-      'Trạng thái email': h.TrangThaiGuiEmail || '',
-    }));
+    historyList.map((h) => {
+      const { overdueDays, fineAmount } = getOverdueDaysAndFine(h);
+      return {
+        'Thời gian': formatDateTime(h.NgayThucHien),
+        'Mã phiếu': h.MaMuon || '',
+        'Mã độc giả': h.MaDocGia || '',
+        'Email': cleanEmailText(h.Email),
+        'Mã sách': h.MaSach || '',
+        'Tên sách': h.TenSach || '',
+        'Số ngày trễ': overdueDays,
+        'Phí phạt': formatVnd(fineAmount),
+        'Trạng thái xử lý': h.TrangThaiXuLy || '',
+        'Ghi chú': h.GhiChu || '',
+        'Trạng thái email': h.TrangThaiGuiEmail || '',
+      };
+    });
 
   const handleExportCsv = () => {
     const rows = buildHistoryRows();
@@ -279,6 +467,7 @@ export default function OverdueViolationsPage() {
 
   const handleSaveRow = async (maMuon) => {
     const current = edits[maMuon] || { trangThaiXuLy: 'Chưa liên hệ', ghiChu: '' };
+    const matchedRow = items.find((r) => r.MaMuon === maMuon);
     try {
       const res = await fetch(`${API_URL}/qua-han/${encodeURIComponent(maMuon)}`, {
         method: 'PUT',
@@ -288,9 +477,10 @@ export default function OverdueViolationsPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Cập nhật thất bại');
 
-      const info = data.item;
+      const info = data.item || matchedRow;
+      const { overdueDays, fineAmount } = getOverdueDaysAndFine(info || matchedRow || {});
       const bookSummary = info
-        ? ` — Sách quá hạn: "${info.TenSach}" (${info.MaSach}), độc giả ${info.MaDocGia}, trễ ${info.SoNgayTreHan ?? 0} ngày, hạn/trả: ${info.NgayTra ? String(info.NgayTra).slice(0, 10) : '-'}`
+        ? ` — Sách quá hạn: "${info.TenSach}" (${info.MaSach}), độc giả ${info.MaDocGia}, trễ ${overdueDays} ngày, phí phạt: ${formatVnd(fineAmount)}, hạn/trả: ${info.NgayTra ? String(info.NgayTra).slice(0, 10) : '-'}`
         : '';
 
       let mailStatus = '';
@@ -325,7 +515,7 @@ export default function OverdueViolationsPage() {
       <div className="overdue-header">
         <h2 className="overdue-title">Quản lý Quá hạn &amp; Xử lý vi phạm</h2>
         <p className="overdue-subtitle">
-          Theo dõi phiếu quá hạn, số ngày trễ, trạng thái/ghi chú xử lý và danh sách độc giả đang bị hạn chế mượn mới.
+          Theo dõi phiếu quá hạn, số ngày trễ, phí phạt (+1.000đ/ngày kể từ ngày bắt buộc trả hoặc hạn trả mới sau khi gia hạn), trạng thái/ghi chú xử lý và danh sách độc giả đang bị hạn chế mượn mới.
         </p>
       </div>
 
@@ -403,7 +593,7 @@ export default function OverdueViolationsPage() {
                   <th>Email</th>
                   <th>Đầu sách</th>
                   <th>Hạn / Ngày trả</th>
-                  <th>Số ngày trễ</th>
+                  <th>Số ngày trễ &amp; Phí phạt</th>
                   <th>Trạng thái xử lý</th>
                   <th>Ghi chú</th>
                   <th>Cập nhật</th>
@@ -422,6 +612,15 @@ export default function OverdueViolationsPage() {
                       trangThaiXuLy: row.TrangThaiXuLy || 'Chưa liên hệ',
                       ghiChu: row.GhiChu || '',
                     };
+                    const { overdueDays, fineAmount, effectiveDueRaw, returnedAtRaw } =
+                      getOverdueDaysAndFine(row);
+                    const displayDate =
+                      returnedAtRaw
+                        ? String(returnedAtRaw).slice(0, 10)
+                        : effectiveDueRaw
+                        ? String(effectiveDueRaw).slice(0, 10)
+                        : '-';
+
                     return (
                       <tr key={row.MaMuon}>
                         <td className="overdue-bold">{row.MaMuon}</td>
@@ -431,9 +630,12 @@ export default function OverdueViolationsPage() {
                           <div className="overdue-bold">{row.TenSach}</div>
                           <div className="overdue-sub">{row.MaSach}</div>
                         </td>
-                        <td>{row.NgayTra ? String(row.NgayTra).slice(0, 10) : '-'}</td>
+                        <td>{displayDate}</td>
                         <td>
-                          <span className="overdue-days">{row.SoNgayTreHan ?? 0} ngày</span>
+                          <span className="overdue-days">{overdueDays} ngày</span>
+                          <div className="overdue-sub" style={{ color: '#991b1b', fontWeight: 600 }}>
+                            Phạt: {formatVnd(fineAmount)}
+                          </div>
                         </td>
                         <td>
                           <select
@@ -520,7 +722,7 @@ export default function OverdueViolationsPage() {
                   <th>Mã độc giả</th>
                   <th>Email</th>
                   <th>Số phiếu quá hạn</th>
-                  <th>Trễ cao nhất</th>
+                  <th>Trễ cao nhất &amp; Phí phạt</th>
                 </tr>
               </thead>
               <tbody>
@@ -531,16 +733,23 @@ export default function OverdueViolationsPage() {
                     </td>
                   </tr>
                 ) : (
-                  blockedReaders.map((r) => (
-                    <tr key={r.MaDocGia}>
-                      <td className="overdue-bold">{r.MaDocGia || '-'}</td>
-                      <td>{cleanEmailText(r.Email)}</td>
-                      <td>{r.SoPhieuQuaHan}</td>
-                      <td>
-                        <span className="overdue-days">{r.TreCaoNhat ?? 0} ngày</span>
-                      </td>
-                    </tr>
-                  ))
+                  blockedReaders.map((r) => {
+                    const maxDays = Math.max(0, Number(r.TreCaoNhat ?? 0));
+                    const maxFine = maxDays * FINE_PER_DAY;
+                    return (
+                      <tr key={r.MaDocGia}>
+                        <td className="overdue-bold">{r.MaDocGia || '-'}</td>
+                        <td>{cleanEmailText(r.Email)}</td>
+                        <td>{r.SoPhieuQuaHan}</td>
+                        <td>
+                          <span className="overdue-days">{maxDays} ngày</span>
+                          <div className="overdue-sub" style={{ color: '#991b1b', fontWeight: 600 }}>
+                            Phạt: {formatVnd(maxFine)}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -648,7 +857,7 @@ export default function OverdueViolationsPage() {
                         <th>Mã độc giả</th>
                         <th>Email</th>
                         <th>Đầu sách</th>
-                        <th>Trễ</th>
+                        <th>Trễ &amp; Phí phạt</th>
                         <th>Trạng thái</th>
                         <th>Ghi chú</th>
                         <th>Xóa</th>
@@ -662,32 +871,38 @@ export default function OverdueViolationsPage() {
                           </td>
                         </tr>
                       ) : (
-                        historyList.map((h) => (
-                          <tr key={h.Id}>
-                            <td>{formatDateTime(h.NgayThucHien)}</td>
-                            <td className="overdue-bold">{h.MaMuon}</td>
-                            <td className="overdue-bold">{h.MaDocGia || '-'}</td>
-                            <td>{cleanEmailText(h.Email)}</td>
-                            <td>
-                              <div className="overdue-bold">{h.TenSach || '-'}</div>
-                              <div className="overdue-sub">{h.MaSach || '-'}</div>
-                            </td>
-                            <td>
-                              <span className="overdue-days">{h.SoNgayTreHan ?? 0} ngày</span>
-                            </td>
-                            <td className="overdue-bold">{h.TrangThaiXuLy}</td>
-                            <td>{h.GhiChu || '-'}</td>
-                            <td>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteHistoryItem(h.Id)}
-                                className="overdue-btn-secondary"
-                              >
-                                Xóa
-                              </button>
-                            </td>
-                          </tr>
-                        ))
+                        historyList.map((h) => {
+                          const { overdueDays, fineAmount } = getOverdueDaysAndFine(h);
+                          return (
+                            <tr key={h.Id}>
+                              <td>{formatDateTime(h.NgayThucHien)}</td>
+                              <td className="overdue-bold">{h.MaMuon}</td>
+                              <td className="overdue-bold">{h.MaDocGia || '-'}</td>
+                              <td>{cleanEmailText(h.Email)}</td>
+                              <td>
+                                <div className="overdue-bold">{h.TenSach || '-'}</div>
+                                <div className="overdue-sub">{h.MaSach || '-'}</div>
+                              </td>
+                              <td>
+                                <span className="overdue-days">{overdueDays} ngày</span>
+                                <div className="overdue-sub" style={{ color: '#991b1b', fontWeight: 600 }}>
+                                  Phạt: {formatVnd(fineAmount)}
+                                </div>
+                              </td>
+                              <td className="overdue-bold">{h.TrangThaiXuLy}</td>
+                              <td>{h.GhiChu || '-'}</td>
+                              <td>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteHistoryItem(h.Id)}
+                                  className="overdue-btn-secondary"
+                                >
+                                  Xóa
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

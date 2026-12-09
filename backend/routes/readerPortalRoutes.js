@@ -56,19 +56,29 @@ async function appendSystemChatLog(poolOrTx, { maDocGia, maSach = null, tenSach 
     `);
 }
 
-// Đăng nhập độc giả bằng Email + Mã độc giả
+// Đăng nhập độc giả bằng Mã SV / Mã GV + Mã độc giả
 router.post('/login', async (req, res) => {
   try {
-    const email = String(req.body?.email || '').trim().toLowerCase();
-    const maDocGia = String(req.body?.maDocGia || '').trim().toUpperCase();
+    const maSvGv = String(
+      req.body?.maSvGv ?? req.body?.maSV_NV ?? req.body?.MaSV_NV ?? ''
+    )
+      .trim()
+      .toLowerCase();
+    const maDocGia = String(
+      req.body?.maDocGia ?? req.body?.MaDocGia ?? ''
+    )
+      .trim()
+      .toUpperCase();
 
-    if (!email || !maDocGia) {
-      return res.status(400).json({ message: 'Vui lòng nhập đầy đủ Email và Mã độc giả.' });
+    if (!maSvGv || !maDocGia) {
+      return res.status(400).json({
+        message: 'Vui lòng nhập đầy đủ Mã SV / Mã GV và Mã độc giả.',
+      });
     }
 
     const pool = await getPool();
     const result = await pool.request()
-      .input('email', sql.NVarChar(200), email)
+      .input('maSvGv', sql.VarChar(50), maSvGv)
       .input('maDocGia', sql.VarChar(20), maDocGia)
       .query(`
         SELECT TOP 1
@@ -80,13 +90,13 @@ router.post('/login', async (req, res) => {
           LoaiDocGia,
           CONVERT(varchar(10), NgayDangKy, 23) AS NgayDangKy
         FROM dbo.DocGia
-        WHERE LOWER(LTRIM(RTRIM(ISNULL(Email, '')))) = @email
+        WHERE LOWER(LTRIM(RTRIM(ISNULL(MaSV_NV, '')))) = @maSvGv
           AND UPPER(LTRIM(RTRIM(MaDocGia))) = @maDocGia
       `);
 
     if (!result.recordset.length) {
       return res.status(401).json({
-        message: 'Email hoặc Mã độc giả không đúng, hoặc chưa được đăng ký trên hệ thống.',
+        message: 'Mã SV / Mã GV hoặc Mã độc giả không đúng, hoặc chưa được đăng ký trên hệ thống.',
       });
     }
 

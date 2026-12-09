@@ -53,13 +53,13 @@ const TABS_DATA = [
   {
     id: "kiem-ke",
     shortLabel: "KIỂM KÊ",
-    fullLabel: "KIỂM KÊ & THANH LÝ",
-    content: "Nội dung kiểm kê và thanh lý tài liệu...",
+    fullLabel: "KIỂM KÊ",
+    content: "Nội dung kiểm kê số sách có trong kho so với số sách thực tế...",
   },
   {
     id: "dot-nhap",
     shortLabel: "NHẬP SÁCH",
-    fullLabel: "ĐỢT NHẬP BỔ SUNG",
+    fullLabel: "KỲ NHẬP SÁCH",
     content: "Nội dung quản lý đợt nhập bổ sung...",
   },
 ];

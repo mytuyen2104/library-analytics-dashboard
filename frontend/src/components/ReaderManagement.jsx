@@ -20,7 +20,7 @@ export default function ReaderManagement() {
   // Form thêm mới
   const [maDocGia, setMaDocGia] = useState('');
   const [hoTen, setHoTen] = useState('');
-  const [maSvNv, setMaSvNv] = useState('');
+  const [maSvGv, setMaSvGv] = useState('');
   const [email, setEmail] = useState('');
   const [soDienThoai, setSoDienThoai] = useState('');
   const [loaiDocGia, setLoaiDocGia] = useState('Sinh viên');
@@ -66,16 +66,32 @@ export default function ReaderManagement() {
     setSubmitting(true);
     setMessage({ type: '', text: '' });
 
+    const cleanMaSvGv = maSvGv.trim();
+    if (cleanMaSvGv) {
+      const targetNorm = cleanMaSvGv.toLowerCase();
+      const duplicate = readers.find(
+        (r) => String(r.MaSV_NV || '').trim().toLowerCase() === targetNorm
+      );
+      if (duplicate) {
+        setSubmitting(false);
+        setMessage({
+          type: 'error',
+          text: `Không thể cấp thẻ mới: Mã SV / Mã GV "${cleanMaSvGv}" đã tồn tại ở thẻ độc giả ${duplicate.MaDocGia}${duplicate.HoTen ? ` (${duplicate.HoTen})` : ''}!`,
+        });
+        return;
+      }
+    }
+
     try {
       const res = await fetch(`${API_BASE}/doc-gia`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          MaDocGia: maDocGia,
-          HoTen: hoTen,
-          MaSV_NV: maSvNv,
-          Email: email,
-          SoDienThoai: soDienThoai,
+          MaDocGia: maDocGia.trim(),
+          HoTen: hoTen.trim(),
+          MaSV_NV: cleanMaSvGv,
+          Email: email.trim(),
+          SoDienThoai: soDienThoai.trim(),
           LoaiDocGia: loaiDocGia,
           NgayDangKy: ngayDangKy,
         }),
@@ -86,7 +102,7 @@ export default function ReaderManagement() {
       setMessage({ type: 'success', text: data.message || `Đã cấp thẻ độc giả ${data.MaDocGia} thành công!` });
       setMaDocGia('');
       setHoTen('');
-      setMaSvNv('');
+      setMaSvGv('');
       setEmail('');
       setSoDienThoai('');
       setLoaiDocGia('Sinh viên');
@@ -102,13 +118,30 @@ export default function ReaderManagement() {
     e.preventDefault();
     if (!editingReader) return;
 
+    const cleanMaSvGv = String(editingReader.MaSV_NV || '').trim();
+    if (cleanMaSvGv) {
+      const targetNorm = cleanMaSvGv.toLowerCase();
+      const duplicate = readers.find(
+        (r) =>
+          r.MaDocGia !== editingReader.MaDocGia &&
+          String(r.MaSV_NV || '').trim().toLowerCase() === targetNorm
+      );
+      if (duplicate) {
+        setMessage({
+          type: 'error',
+          text: `Không thể cập nhật: Mã SV / Mã GV "${cleanMaSvGv}" đã được dùng cho độc giả ${duplicate.MaDocGia}${duplicate.HoTen ? ` (${duplicate.HoTen})` : ''}!`,
+        });
+        return;
+      }
+    }
+
     try {
       const res = await fetch(`${API_BASE}/doc-gia/${editingReader.MaDocGia}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           HoTen: editingReader.HoTen || '',
-          MaSV_NV: editingReader.MaSV_NV || '',
+          MaSV_NV: cleanMaSvGv,
           Email: editingReader.Email || '',
           SoDienThoai: editingReader.SoDienThoai || '',
           LoaiDocGia: editingReader.LoaiDocGia,
@@ -183,7 +216,7 @@ export default function ReaderManagement() {
     const headers = [
       'Mã Độc Giả',
       'Họ và Tên',
-      'Mã SV / Mã NV',
+      'Mã SV / Mã GV',
       'Email',
       'Số Điện Thoại',
       'Loại Độc Giả',
@@ -299,12 +332,12 @@ export default function ReaderManagement() {
           </div>
 
           <div>
-            <label className="rm-label">Mã sinh viên / Mã NV</label>
+            <label className="rm-label">Mã sinh viên / Mã GV</label>
             <input
               type="text"
               placeholder="VD: 2251120001"
-              value={maSvNv}
-              onChange={(e) => setMaSvNv(e.target.value)}
+              value={maSvGv}
+              onChange={(e) => setMaSvGv(e.target.value)}
               className="rm-input"
             />
           </div>
@@ -374,7 +407,7 @@ export default function ReaderManagement() {
               <Search size={16} className="rm-search-icon" />
               <input
                 type="text"
-                placeholder="Tìm mã ĐG, họ tên, MSSV, SĐT..."
+                placeholder="Tìm mã ĐG, họ tên, MSSV, Mã GV, SĐT..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="rm-input rm-search-input"
@@ -410,7 +443,7 @@ export default function ReaderManagement() {
               <tr>
                 <th>Mã Độc Giả</th>
                 <th>Họ và Tên</th>
-                <th>Mã SV / NV</th>
+                <th>Mã SV / GV</th>
                 <th>Loại Độc Giả</th>
                 <th>Ngày Đăng Ký</th>
                 <th>Tổng Lượt Mượn</th>
@@ -584,7 +617,7 @@ export default function ReaderManagement() {
               <div className="rm-profile-grid">
                 <div className="rm-profile-item">
                   <span className="rm-profile-item-label">
-                    <Hash size={14} /> Mã sinh viên / Mã NV
+                    <Hash size={14} /> Mã sinh viên / Mã GV
                   </span>
                   <strong className="rm-profile-item-value">
                     {selectedReader.MaSV_NV || 'Chưa cập nhật'}
@@ -685,7 +718,7 @@ export default function ReaderManagement() {
                   />
                 </div>
                 <div>
-                  <label className="rm-label">Mã sinh viên / Mã NV</label>
+                  <label className="rm-label">Mã sinh viên / Mã GV</label>
                   <input
                     type="text"
                     placeholder="VD: 2251120001"

@@ -1,18 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
-  Database,
+  ChevronDown,
+  BookOpen,
+  Repeat,
+  AlertTriangle,
+  BookmarkCheck,
+  ClipboardCheck,
   BarChart3,
-  Cpu,
-  Layers,
-  Server,
-  Cloud,
-  GitBranch,
   CheckCircle2
 } from 'lucide-react';
 
 import Header from '../components/Header.jsx';
+import uthImg from '../assets/uth.png';
 import '../styles/About.css';
 
 const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -27,7 +28,6 @@ const INITIAL_STATS = {
   loans: null,
 };
 
-// Component thẻ có hiệu ứng nghiêng 3D (3D Tilt Card)
 function TiltCard({ children, className = '' }) {
   const [transform, setTransform] = useState(
     'perspective(1000px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)'
@@ -69,12 +69,28 @@ function TiltCard({ children, className = '' }) {
 
 export default function About({ onLogout }) {
   const [stats, setStats] = useState(INITIAL_STATS);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const heroSectionRef = useRef(null);
 
   useEffect(() => {
     if ('scrollRestoration' in window.history) {
       window.history.scrollRestoration = 'manual';
     }
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, []);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      const heroEl = heroSectionRef.current;
+      const heroHeight = heroEl ? heroEl.offsetHeight : window.innerHeight || 800;
+      const fadeDistance = Math.max(260, heroHeight * 0.72);
+      const progress = Math.min(1, Math.max(0, window.scrollY / fadeDistance));
+      setScrollProgress(progress);
+    };
+
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
   useEffect(() => {
@@ -96,15 +112,15 @@ export default function About({ onLogout }) {
       let nextCopies = null;
       let nextLoans = null;
 
-      // 1. Thử các endpoint tổng hợp nếu backend có sẵn
       for (const route of ['/public-stats', '/overview-stats', '/overview', '/stats']) {
         try {
           const res = await fetch(`${API_URL}${route}`);
           if (!res.ok) continue;
           const data = await res.json();
-          const obj = data?.data && typeof data.data === 'object' && !Array.isArray(data.data)
-            ? data.data
-            : data;
+          const obj =
+            data?.data && typeof data.data === 'object' && !Array.isArray(data.data)
+              ? data.data
+              : data;
 
           const b = obj?.totalBooks ?? obj?.TongDauSach ?? obj?.booksCount ?? null;
           const c = obj?.totalCopies ?? obj?.TongBanSach ?? obj?.copiesCount ?? null;
@@ -122,7 +138,6 @@ export default function About({ onLogout }) {
         }
       }
 
-      // 2. Nếu chưa đủ số liệu, lấy trực tiếp từ danh sách sách & phiếu mượn
       if (nextBooks === null || nextCopies === null) {
         try {
           const res = await fetch(`${API_URL}/sach`);
@@ -180,207 +195,229 @@ export default function About({ onLogout }) {
     return Number(val).toLocaleString('vi-VN');
   };
 
-  const techStack = [
+  const libraryFunctions = [
     {
-      name: 'Microsoft SQL Server',
-      role: 'Tầng Lưu Trữ Dữ Liệu (Data Storage)',
-      desc: 'Quản trị cơ sở dữ liệu quan hệ chuẩn hóa trên LibraryAnalyticsDB, thực thi truy vấn T-SQL và SQL Transaction.',
-      icon: Database,
-      color: '#16877F'
+      name: 'Quản lý Mượn trả & Gia hạn',
+      role: 'Nghiệp vụ lưu thông tài liệu',
+      desc: 'Tạo phiếu mượn nhanh, kiểm soát thời hạn mượn, trả sách cập nhật tồn kho và gia hạn phiếu mượn theo quy định.',
+      icon: Repeat,
+      color: '#16877F',
     },
     {
-      name: 'Metabase BI',
-      role: 'Tầng Trực Quan Hóa (Analytics Engine)',
-      desc: 'Chuyển đổi truy vấn thành thẻ KPI, biểu đồ đường, thanh ngang, vành khuyên & bảng cảnh báo động.',
+      name: 'Kho sách & Kỳ nhập sách',
+      role: 'Quản trị nguồn học liệu',
+      desc: 'Quản lý danh mục đầu sách, số bản hiện có, theo dõi biến động theo từng kỳ nhập sách và xuất báo cáo dữ liệu.',
+      icon: BookOpen,
+      color: '#16877F',
+    },
+    {
+      name: 'Quá hạn & Xử lý vi phạm',
+      role: 'Kiểm soát tuân thủ quy chế',
+      desc: 'Theo dõi phiếu trễ hạn, tính ngày trễ và phí phạt, cập nhật trạng thái/ghi chú xử lý và nhắc nhở độc giả.',
+      icon: AlertTriangle,
+      color: '#399C91',
+    },
+    {
+      name: 'Đặt trước & Cổng Độc giả',
+      role: 'Tiện ích phục vụ người học',
+      desc: 'Hỗ trợ sinh viên và giảng viên đăng nhập cổng độc giả, đặt trước tài liệu và theo dõi tình trạng mượn trả cá nhân.',
+      icon: BookmarkCheck,
+      color: '#5A9F97',
+    },
+    {
+      name: 'Kiểm kê & Thanh lý tài liệu',
+      role: 'Bảo toàn & làm mới kho sách',
+      desc: 'Đối chiếu thực tế tồn kho, ghi nhận chênh lệch kiểm kê và xử lý thanh lý tài liệu hư hỏng, lạc hậu.',
+      icon: ClipboardCheck,
+      color: '#78AFA7',
+    },
+    {
+      name: 'Dashboard Phân tích & Trợ lý AI',
+      role: 'Hỗ trợ ra quyết định & tra cứu',
+      desc: 'Trực quan hóa chỉ số KPI, xu hướng mượn theo thể loại, gợi ý bổ sung sách và hỏi đáp dữ liệu thư viện.',
       icon: BarChart3,
-      color: '#16877F'
+      color: '#397D76',
     },
-    {
-      name: 'Docker & AWS EC2',
-      role: 'Hạ Tầng Đám Mây & Container',
-      desc: 'Đóng gói dịch vụ độc lập trên máy chủ AWS EC2 (t3.small), vận hành ổn định 24/7 và CI/CD tự động.',
-      icon: Server,
-      color: '#399C91'
-    },
-    {
-      name: 'React + Vite & Node.js',
-      role: 'Giao Diện & RESTful API',
-      desc: 'Ứng dụng web tương tác cao kết hợp Backend API, quản lý nghiệp vụ, cổng độc giả và trợ lý AI.',
-      icon: Cpu,
-      color: '#5A9F97'
-    },
-    {
-      name: 'Cloudflare Tunnel',
-      role: 'Triển Khai Trực Tuyến (Public Access)',
-      desc: 'Kết nối đường hầm bảo mật HTTPS qua tên miền tùy chỉnh dashboardg4.click phục vụ truy cập từ xa.',
-      icon: Cloud,
-      color: '#78AFA7'
-    },
-    {
-      name: 'Git & Jira Scrum',
-      role: 'Quản Lý Mã Nguồn & Dự Án',
-      desc: 'Phối hợp nhóm theo Sprint, kiểm soát phiên bản chặt chẽ trên GitHub và tự động hóa triển khai Backend.',
-      icon: GitBranch,
-      color: '#397D76'
-    }
   ];
 
   const highlights = [
     { number: formatStat(stats.books), label: 'Đầu sách quản lý' },
     { number: formatStat(stats.copies), label: 'Bản sách lưu kho' },
-    { number: formatStat(stats.loans), label: 'Giao dịch mượn trả' }
+    { number: formatStat(stats.loans), label: 'Giao dịch mượn trả' },
   ];
+
+  const heroMediaOpacity = Math.max(0.06, 1 - scrollProgress * 0.94);
+  const heroMediaScale = 1 + scrollProgress * 0.05;
+  const heroContentOpacity = Math.max(0, 1 - scrollProgress * 1.25);
+  const heroContentTranslateY = scrollProgress * -36;
+  const lowerContentOpacity = Math.min(1, 0.35 + scrollProgress * 0.85);
 
   return (
     <>
       <Header onLogout={onLogout} />
 
-      <div className="about-3d-wrapper">
+      <div className="about-3d-wrapper about-3d-wrapper--fullbleed">
         <div className="bg-orb orb-1" />
         <div className="bg-orb orb-2" />
         <div className="bg-orb orb-3" />
 
-        <section className="about-hero">
-          <div className="hero-content">
-            <div className="hero-tag">
-              <Layers size={15} />
-              <span>KIẾN TRÚC PHÂN TÍCH DỮ LIỆU THÔNG MINH</span>
-            </div>
-
-            <h1 className="hero-title">
-              Khám phá <span className="gradient-text">Library Analytics</span> Dashboard
-            </h1>
-
-            <p className="hero-subtitle">
-              Giải pháp Business Intelligence và quản trị thư viện dành cho <strong>Trung tâm Thông tin – Thư viện UTH</strong>.
-              Biến dữ liệu vận hành thành tri thức quản trị trực quan, phân tích xu hướng học thuật và
-              hỗ trợ đề xuất bổ sung tài liệu ưu tiên.
-            </p>
-
-            <div className="hero-buttons">
-              <Link to="/overview" className="btn-3d-primary">
-                <span>Trải nghiệm Dashboard ngay</span>
-                <ArrowRight size={18} />
-              </Link>
-
-              <a href="#architecture" className="btn-3d-secondary">
-                <span>Khám phá kiến trúc</span>
-              </a>
-            </div>
+        {/* BANNER FULL MÀN HÌNH LÚC ĐẦU, MỜ DẦN KHI LƯỚT XUỐNG */}
+        <section ref={heroSectionRef} className="about-hero-fullscreen">
+          <div
+            className="hero-bg-layer"
+            style={{
+              opacity: heroMediaOpacity,
+              transform: `scale(${heroMediaScale})`,
+            }}
+          >
+            <img
+              src={uthImg}
+              alt="Trường Đại học Giao thông vận tải TP. Hồ Chí Minh (UTH)"
+              className="hero-bg-image"
+            />
+            <div className="hero-bg-scrim" />
           </div>
 
-          {/* Đã xóa layer-front ("Gợi ý bổ sung thông minh") */}
-          <div className="hero-3d-stage">
-            <div className="floating-cube-scene">
-              <div className="glass-layer layer-back">
-                <div className="layer-header">
-                  <Database size={16} />
-                  <span>SQL Server • LibraryAnalyticsDB</span>
-                </div>
+          <div
+            className="hero-fullscreen-inner"
+            style={{
+              opacity: heroContentOpacity,
+              transform: `translateY(${heroContentTranslateY}px)`,
+            }}
+          >
+            <div className="hero-glass-box hero-glass-box--split">
+              <div className="hero-glass-main">
+                <h1 className="hero-title hero-title--light">
+                  Thư viện <span className="gradient-text--light">UTH</span> &amp; Không gian Học liệu Số
+                </h1>
 
-                <div className="code-lines">
-                  <span>SELECT TOP 10 TenSach, COUNT(*)</span>
-                  <span>FROM MuonTra JOIN Sach...</span>
-                </div>
-              </div>
+                <p className="hero-subtitle hero-subtitle--light">
+                  Chào mừng đến với <strong>Trường Đại học Giao thông vận tải TP. Hồ Chí Minh (UTH)</strong> và{' '}
+                  <strong>Trung tâm Thông tin – Thư viện UTH</strong> — nơi kết nối nguồn sách chuyên ngành,
+                  tài nguyên học tập và hệ thống quản lý, phân tích thư viện phục vụ giảng dạy, học tập và nghiên cứu.
+                </p>
 
-              <div className="glass-layer layer-mid">
-                <div className="layer-header">
-                  <Server size={16} />
-                  <span>Docker + Metabase BI Engine</span>
-                </div>
+                <div className="hero-buttons">
+                  <Link to="/overview" className="btn-3d-primary">
+                    <span>Khám phá Dashboard thư viện</span>
+                    <ArrowRight size={18} />
+                  </Link>
 
-                <div className="mini-bars">
-                  <div style={{ height: '45%' }} />
-                  <div style={{ height: '80%' }} />
-                  <div style={{ height: '60%' }} />
-                  <div style={{ height: '95%' }} />
-                  <div style={{ height: '70%' }} />
+                  <a href="#functions" className="btn-3d-secondary btn-3d-secondary--glass">
+                    <span>Các chức năng thư viện</span>
+                  </a>
                 </div>
               </div>
+
+              <div className="hero-glass-side">
+                <div className="hero-side-item">
+                  <strong>Học liệu &amp; Kệ sách</strong>
+                  <span>Quản lý đầu sách, bản lưu kho, kỳ nhập sách và kiểm kê rõ ràng.</span>
+                </div>
+                <div className="hero-side-item">
+                  <strong>Dịch vụ Độc giả</strong>
+                  <span>Tra cứu sách rỗi, đặt mượn online, xác nhận nhận sách &amp; gia hạn.</span>
+                </div>
+                <div className="hero-side-item">
+                  <strong>Phân tích &amp; Hỗ trợ</strong>
+                  <span>Theo dõi mượn trả, xử lý quá hạn và hỗ trợ tra cứu thông minh.</span>
+                </div>
+              </div>
             </div>
+
+            <a href="#stats" className="scroll-hint">
+              <span>Lướt xuống để xem chi tiết</span>
+              <ChevronDown size={18} />
+            </a>
           </div>
         </section>
 
-        {/* Dải thông số động */}
-        <section className="stats-ribbon">
-          {highlights.map((item, idx) => (
-            <TiltCard key={idx} className="stat-box">
-              <strong className="stat-num">{item.number}</strong>
-              <span className="stat-label">{item.label}</span>
-            </TiltCard>
-          ))}
-        </section>
+        {/* NỘI DUNG PHÍA DƯỚI RÕ DẦN KHI LƯỚT XUỐNG */}
+        <div
+          className="below-hero-content"
+          style={{
+            opacity: lowerContentOpacity,
+          }}
+        >
+          <section id="stats" className="stats-ribbon">
+            {highlights.map((item, idx) => (
+              <TiltCard key={idx} className="stat-box">
+                <strong className="stat-num">{item.number}</strong>
+                <span className="stat-label">{item.label}</span>
+              </TiltCard>
+            ))}
+          </section>
 
-        <section id="architecture" className="tech-section">
-          <div className="section-heading">
-            <h2>Hệ sinh thái Công nghệ & Kiến trúc</h2>
-            <p>
-              Kết hợp xử lý dữ liệu quan hệ, trực quan hóa BI, quản trị nghiệp vụ và triển khai đám mây
-            </p>
-          </div>
-
-          <div className="tech-grid">
-            {techStack.map((tech, idx) => {
-              const Icon = tech.icon;
-
-              return (
-                <TiltCard key={idx} className="tech-card">
-                  <div className="tech-icon-wrap" style={{ '--accent': tech.color }}>
-                    <Icon size={24} />
-                  </div>
-
-                  <span className="tech-role">{tech.role}</span>
-                  <h3>{tech.name}</h3>
-                  <p>{tech.desc}</p>
-                </TiltCard>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="value-section">
-          <div className="value-glass-panel">
-            <div className="value-left">
-              <h2>Từ Dữ Liệu Thô Đến Quyết Định Quản Trị</h2>
-
+          <section id="functions" className="tech-section">
+            <div className="section-heading">
+              <h2>Các Chức Năng Trong Thư Viện</h2>
               <p>
-                Hỗ trợ theo dõi dữ liệu trực tuyến, quản lý nghiệp vụ thư viện và ra quyết định bổ sung tài nguyên
-                dựa trên số liệu thực tế.
+                Hệ thống hỗ trợ trọn vẹn các nghiệp vụ phục vụ độc giả và công tác quản lý, phân tích dữ liệu tại thư viện
               </p>
-
-              <ul className="value-list">
-                <li>
-                  <CheckCircle2 size={18} />
-                  <span>Theo dõi các chỉ số KPI tổng quan và biến động mượn trả theo thời gian.</span>
-                </li>
-
-                <li>
-                  <CheckCircle2 size={18} />
-                  <span>Phân tích cơ cấu nhu cầu theo thể loại và xếp hạng đầu sách được quan tâm.</span>
-                </li>
-
-                <li>
-                  <CheckCircle2 size={18} />
-                  <span>Tính điểm ưu tiên bổ sung sách kèm cảnh báo trực quan và hỗ trợ tra cứu AI.</span>
-                </li>
-              </ul>
             </div>
 
-            <div className="value-right">
-              <Link to="/overview" className="launch-orb">
-                <span>MỞ DASHBOARD</span>
-                <ArrowRight size={24} />
-              </Link>
-            </div>
-          </div>
-        </section>
+            <div className="tech-grid">
+              {libraryFunctions.map((fn, idx) => {
+                const Icon = fn.icon;
 
-        <footer className="about-footer">
-          <p>
-            © 2026 Trường Đại học Giao thông vận tải TP. Hồ Chí Minh (UTH) • Đồ án Học kỳ Doanh nghiệp Nhóm 4
-          </p>
-        </footer>
+                return (
+                  <TiltCard key={idx} className="tech-card">
+                    <div className="tech-icon-wrap" style={{ '--accent': fn.color }}>
+                      <Icon size={24} />
+                    </div>
+
+                    <span className="tech-role">{fn.role}</span>
+                    <h3>{fn.name}</h3>
+                    <p>{fn.desc}</p>
+                  </TiltCard>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="value-section">
+            <div className="value-glass-panel">
+              <div className="value-left">
+                <h2>Đồng Hành Cùng Người Học &amp; Công Tác Thư Viện UTH</h2>
+
+                <p>
+                  Tập trung tối ưu trải nghiệm tra cứu, mượn trả, đặt giữ tài liệu cho độc giả cũng như hỗ trợ
+                  quản trị kho sách và ra quyết định bổ sung học liệu hiệu quả.
+                </p>
+
+                <ul className="value-list">
+                  <li>
+                    <CheckCircle2 size={18} />
+                    <span>Phục vụ tra cứu tài liệu, đặt trước sách và theo dõi lịch sử mượn trả thuận tiện.</span>
+                  </li>
+
+                  <li>
+                    <CheckCircle2 size={18} />
+                    <span>Quản lý lưu thông, gia hạn, xử lý quá hạn và kiểm kê kho sách rõ ràng, minh bạch.</span>
+                  </li>
+
+                  <li>
+                    <CheckCircle2 size={18} />
+                    <span>Phân tích nhu cầu đọc theo thể loại và đề xuất bổ sung sách bám sát thực tế đào tạo.</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="value-right">
+                <Link to="/overview" className="launch-orb">
+                  <span>MỞ DASHBOARD</span>
+                  <ArrowRight size={24} />
+                </Link>
+              </div>
+            </div>
+          </section>
+
+          <footer className="about-footer">
+            <p>
+              © 2026 Trường Đại học Giao thông vận tải TP. Hồ Chí Minh (UTH) • Đồ án Học kỳ Doanh nghiệp Nhóm 4
+            </p>
+          </footer>
+        </div>
       </div>
     </>
   );

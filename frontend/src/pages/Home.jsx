@@ -1,9 +1,8 @@
-
 import React, { useRef, useState, useEffect } from 'react';
-// import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 
 import '../styles/home.css';
+import uthImg from '../assets/uth.png';
 
 import Header from '../components/Header.jsx';
 import Sidebar from '../components/Sidebar.jsx';
@@ -16,25 +15,24 @@ import ChatWidget from '../components/ChatWidget.jsx';
 
 export default function Home({ onLogout }) {
   const dashboardRef = useRef(null);
+  const homeSectionRef = useRef(null);
   const location = useLocation();
-  // const navigate = useNavigate();
   const contentRef = useRef(null);
   const [activeSection, setActiveSection] = useState('home');
+  const [heroFade, setHeroFade] = useState(1);
 
   useEffect(() => {
     if (location.pathname === '/') return;
 
     requestAnimationFrame(() => {
-      // Reset vùng nội dung Dashboard
       if (contentRef.current) {
         contentRef.current.scrollTop = 0;
         contentRef.current.scrollLeft = 0;
       }
 
-      // Đưa khu vực Dashboard về vị trí đầu
       dashboardRef.current?.scrollIntoView({
         behavior: 'instant',
-        block: 'start'
+        block: 'start',
       });
     });
   }, [location.pathname]);
@@ -54,7 +52,7 @@ export default function Home({ onLogout }) {
       requestAnimationFrame(() => {
         window.scrollTo({
           top: 0,
-          behavior: 'smooth'
+          behavior: 'smooth',
         });
       });
     }
@@ -65,7 +63,7 @@ export default function Home({ onLogout }) {
       requestAnimationFrame(() => {
         dashboardRef.current?.scrollIntoView({
           behavior: 'smooth',
-          block: 'start'
+          block: 'start',
         });
       });
     }
@@ -73,6 +71,12 @@ export default function Home({ onLogout }) {
 
   useEffect(() => {
     const handleScroll = () => {
+      const sectionEl = homeSectionRef.current;
+      const sectionHeight = sectionEl ? sectionEl.offsetHeight : 520;
+      const fadeRange = Math.max(220, sectionHeight * 0.75);
+      const progress = Math.min(1, Math.max(0, window.scrollY / fadeRange));
+      setHeroFade(Number((1 - progress * 0.88).toFixed(3)));
+
       if (location.pathname !== '/') {
         setActiveSection('dashboard');
         return;
@@ -80,8 +84,7 @@ export default function Home({ onLogout }) {
 
       if (!dashboardRef.current) return;
 
-      const dashboardTop =
-        dashboardRef.current.getBoundingClientRect().top;
+      const dashboardTop = dashboardRef.current.getBoundingClientRect().top;
 
       if (dashboardTop <= window.innerHeight * 0.35) {
         setActiveSection('dashboard');
@@ -90,9 +93,7 @@ export default function Home({ onLogout }) {
       }
     };
 
-
-
-    window.addEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
     handleScroll();
 
     return () => {
@@ -100,7 +101,6 @@ export default function Home({ onLogout }) {
     };
   }, [location.pathname]);
 
-  // Xác định nội dung Dashboard theo đường dẫn
   const renderDashboard = () => {
     switch (location.pathname) {
       case '/overview':
@@ -128,7 +128,6 @@ export default function Home({ onLogout }) {
 
   return (
     <div className="home-main-layout">
-
       <div className="home-orbs-container">
         <div className="home-orb orb-alpha" />
         <div className="home-orb orb-beta" />
@@ -137,21 +136,34 @@ export default function Home({ onLogout }) {
 
       {/* 1. HEADER */}
       <div className="home-header">
-        <Header
-          activeSection={activeSection}
-          onLogout={onLogout}
-        />
+        <Header activeSection={activeSection} onLogout={onLogout} />
       </div>
 
       {/* 2. HOME CONTENT */}
-      <div className="home-content">
+      <div className="home-content" ref={homeSectionRef}>
+        <div
+          className="home-campus-backdrop"
+          style={{
+            opacity: heroFade,
+            transform: `scale(${1 + (1 - heroFade) * 0.05})`,
+          }}
+        >
+          <img
+            src={uthImg}
+            alt="Trường Đại học Giao thông vận tải TP. Hồ Chí Minh (UTH)"
+          />
+          <div className="home-campus-scrim" />
+        </div>
+
         <section className="home-text">
           <div className="home-main-text">
+            <span className="home-campus-pill">
+              UTH • Trung tâm Thông tin – Thư viện
+            </span>
+
             <h1>
-              <br />
               <span className="home-gradient-text">
-                Nền Tảng Phân Tích Dữ Liệu Và Quản Lý
-                Thư Viện Thông Minh
+                Nền Tảng Phân Tích Dữ Liệu Và Quản Lý Thư Viện Thông Minh
               </span>
             </h1>
 
@@ -164,21 +176,15 @@ export default function Home({ onLogout }) {
 
       {/* 3. DASHBOARD */}
       <div className="home-dashboard" id="dashboard" ref={dashboardRef}>
-
         <aside className="dashboard-sidebar">
           <Sidebar activeSection={activeSection} />
         </aside>
 
-        <main
-          className="dashboard-content"
-          ref={contentRef}
-        >
+        <main className="dashboard-content" ref={contentRef}>
           {renderDashboard()}
         </main>
-
       </div>
       <ChatWidget />
     </div>
   );
 }
-

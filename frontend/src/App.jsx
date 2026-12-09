@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Routes, Route, useLocation } from 'react-router-dom';
+import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './components/Sidebar.jsx';
 import Header from './components/Header.jsx';
 import Home from './pages/Home.jsx';
@@ -8,6 +8,8 @@ import Management from './pages/Management.jsx';
 import ReaderPortal from './pages/ReaderPortal.jsx';
 import ChatWidget from './components/ChatWidget';
 import Login from './components/Login';
+
+const READER_SESSION_KEY = 'library_reader_session_v1';
 
 const headings = {
   '/overview': ['TỔNG QUAN THƯ VIỆN', 'Theo dõi các chỉ số hoạt động của thư viện'],
@@ -20,37 +22,86 @@ const headings = {
   '/reader-management': ['QUẢN LÝ ĐỘC GIẢ', 'Quản lý thông tin và hoạt động của độc giả'],
 };
 
+const hasReaderSession = () => {
+  try {
+    const raw = localStorage.getItem(READER_SESSION_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Boolean(parsed && (parsed.MaDocGia || parsed.maDocGia || parsed.Email || parsed.email));
+  } catch {
+    return false;
+  }
+};
+
 export default function App() {
   const { pathname } = useLocation();
-  const [isLoggedIn, setIsLoggedIn] = useState(() => {
-    // Dọn sạch trạng thái đăng nhập cũ còn sót lại trong localStorage (nếu có)
+  const navigate = useNavigate();
+
+  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(() => {
     localStorage.removeItem('isAdminLoggedIn');
     return sessionStorage.getItem('isAdminLoggedIn') === 'true';
   });
 
-  // Cho phép truy cập cổng độc giả (/reader) mà không bị chặn bởi màn hình đăng nhập quản trị
-  if (pathname.startsWith('/reader')) {
-    return (
-      <Routes>
-        <Route path="/reader/*" element={<ReaderPortal />} />
-        <Route path="/reader" element={<ReaderPortal />} />
-      </Routes>
-    );
-  }
+  const [isReaderLoggedIn, setIsReaderLoggedIn] = useState(() => hasReaderSession());
 
-  const handleLoginSuccess = () => {
-    setIsLoggedIn(true);
+  const handleLoginSuccess = (role = 'admin') => {
+    if (role === 'reader') {
+      setIsAdminLoggedIn(false);
+      setIsReaderLoggedIn(true);
+      if (!pathname.startsWith('/reader')) {
+        navigate('/reader', { replace: true });
+      }
+      return;
+    }
+
+    setIsReaderLoggedIn(false);
+    setIsAdminLoggedIn(true);
+    if (pathname.startsWith('/reader')) {
+      navigate('/management', { replace: true });
+    }
   };
 
   const handleLogout = () => {
     sessionStorage.removeItem('isAdminLoggedIn');
+    sessionStorage.removeItem('userRole');
     localStorage.removeItem('isAdminLoggedIn');
-    setIsLoggedIn(false);
+    localStorage.removeItem(READER_SESSION_KEY);
+    setIsAdminLoggedIn(false);
+    setIsReaderLoggedIn(false);
+    navigate('/', { replace: true });
   };
 
-  // Chặn toàn bộ trang web nếu chưa đăng nhập
-  if (!isLoggedIn) {
+  // Chưa đăng nhập bất kỳ vai trò nào -> chỉ hiển thị 1 cổng đăng nhập duy nhất
+  if (!isAdminLoggedIn && !isReaderLoggedIn) {
     return <Login onLoginSuccess={handleLoginSuccess} />;
+  }
+
+  // Nếu đã đăng nhập bằng tài khoản độc giả -> điều hướng vào cổng độc giả (/reader)
+  if (isReaderLoggedIn && !isAdminLoggedIn) {
+    if (!pathname.startsWith('/reader')) {
+      return (
+        <Routes>
+          <Route path="*" element={<ReaderPortal onLogout={handleLogout} />} />
+        </Routes>
+      );
+    }
+    return (
+      <Routes>
+        <Route path="/reader/*" element={<ReaderPortal onLogout={handleLogout} />} />
+        <Route path="/reader" element={<ReaderPortal onLogout={handleLogout} />} />
+        <Route path="*" element={<ReaderPortal onLogout={handleLogout} />} />
+      </Routes>
+    );
+  }
+
+  // Cho phép quản trị viên mở /reader nếu cần xem thử cổng độc giả
+  if (pathname.startsWith('/reader')) {
+    return (
+      <Routes>
+        <Route path="/reader/*" element={<ReaderPortal onLogout={handleLogout} />} />
+        <Route path="/reader" element={<ReaderPortal onLogout={handleLogout} />} />
+      </Routes>
+    );
   }
 
   // Trang chủ, trang Giới thiệu và trang Quản lý

@@ -2,13 +2,102 @@ import React, { useState, useEffect } from 'react';
 import '../styles/LoanManagement.css';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const RETURNED_OVERDUE_STORAGE_KEY = 'lib_returned_overdue_loans_v1';
+const LOAN_PERIOD_DAYS = 60;
+
+function markLoanAsReturnedForOverdue(maMuon) {
+  const code = String(maMuon || '').trim();
+  if (!code) return;
+  try {
+    const raw = localStorage.getItem(RETURNED_OVERDUE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const nextMap = parsed && typeof parsed === 'object' ? parsed : {};
+    nextMap[code] = {
+      returnedAt: new Date().toISOString().slice(0, 10),
+    };
+    localStorage.setItem(RETURNED_OVERDUE_STORAGE_KEY, JSON.stringify(nextMap));
+  } catch {}
+}
+
+function parseLocalDate(dateStr) {
+  if (!dateStr) return null;
+  const str = String(dateStr).trim();
+  const ymdMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (ymdMatch) {
+    return new Date(
+      Number(ymdMatch[1]),
+      Number(ymdMatch[2]) - 1,
+      Number(ymdMatch[3])
+    );
+  }
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
 
 function addDaysToDateStr(dateStr, daysToAdd) {
-  const base = dateStr ? new Date(`${dateStr}T00:00:00`) : new Date();
-  if (Number.isNaN(base.getTime())) return dateStr || '';
+  const base = parseLocalDate(dateStr) || new Date();
   const next = new Date(base);
   next.setDate(next.getDate() + Number(daysToAdd || 0));
   return next.toISOString().split('T')[0];
+}
+
+function getLoanStateInfo(loan, now = new Date()) {
+  const isReturned = String(loan?.TrangThai || '').trim() === 'Đã trả';
+  const extendCount = Number(loan?.SoLanGiaHan || 0);
+  const hasExtended = extendCount >= 1;
+
+  const todayMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate()
+  );
+  const msPerDay = 1000 * 60 * 60 * 24;
+
+  // Mốc hạn trả: ưu tiên trường hạn trả nếu có, ngược lại mặc định 60 ngày kể từ NgayMuon
+  const explicitDueStr =
+    loan?.HanTraSauGiaHan ||
+    loan?.NgayHanTraMoi ||
+    loan?.HanTraMoi ||
+    loan?.HanTra ||
+    '';
+
+  const borrowDate = parseLocalDate(loan?.NgayMuon);
+  const dueDate =
+    parseLocalDate(explicitDueStr) ||
+    (borrowDate
+      ? new Date(
+          borrowDate.getFullYear(),
+          borrowDate.getMonth(),
+          borrowDate.getDate() + LOAN_PERIOD_DAYS
+        )
+      : null);
+
+  const daysSinceBorrow = borrowDate
+    ? Math.floor((todayMidnight.getTime() - borrowDate.getTime()) / msPerDay)
+    : 0;
+
+  const isPastDueDate = Boolean(dueDate && todayMidnight > dueDate);
+  const isPast60DaysWithoutExtend = !hasExtended && daysSinceBorrow > LOAN_PERIOD_DAYS;
+  const isOverdue = !isReturned && (isPastDueDate || isPast60DaysWithoutExtend);
+
+  let displayStatus = loan?.TrangThai || 'Chưa trả';
+  if (!isReturned && isOverdue) {
+    displayStatus = 'Quá hạn';
+  }
+
+  const canExtend = !isReturned && !hasExtended && !isOverdue;
+
+  return {
+    isReturned,
+    hasExtended,
+    isOverdue,
+    canExtend,
+    displayStatus,
+    dueDateStr:
+      explicitDueStr ||
+      (dueDate ? dueDate.toISOString().split('T')[0] : ''),
+  };
 }
 
 export default function LoanManagement() {
@@ -59,7 +148,9 @@ export default function LoanManagement() {
   }, []);
 
   const handleReaderChange = (maDG) => {
-    const matched = readers.find((r) => r.MaDocGia.toLowerCase() === maDG.trim().toLowerCase());
+    const matched = readers.find(
+      (r) => r.MaDocGia.toLowerCase() === maDG.trim().toLowerCase()
+    );
     setForm({
       ...form,
       MaDocGia: maDG,
@@ -68,7 +159,9 @@ export default function LoanManagement() {
   };
 
   const handleSelectBookByName = (tenSach) => {
-    const matched = books.find((b) => b.TenSach.toLowerCase() === tenSach.trim().toLowerCase());
+    const matched = books.find(
+      (b) => b.TenSach.toLowerCase() === tenSach.trim().toLowerCase()
+    );
     setForm({
       ...form,
       TenSachInput: tenSach,
@@ -110,7 +203,9 @@ export default function LoanManagement() {
   };
 
   const handleReturnBook = async (maMuon) => {
-    const res = await fetch(`${API_URL}/muon-tra/${maMuon}/tra-sach`, { method: 'PUT' });
+    const res = await fetch(`${API_URL}/muon-tra/${maMuon}/tra-sach`, {
+      method: 'PUT',
+    });
     const data = await res.json();
 
     if (!res.ok) {
@@ -118,13 +213,23 @@ export default function LoanManagement() {
       return;
     }
 
+    markLoanAsReturnedForOverdue(maMuon);
     setMessage(data.message);
     fetchData(searchReturn);
   };
 
   const handleOpenExtendModal = (loan) => {
-    if (Number(loan.SoLanGiaHan || 0) >= 1) {
-      alert(`Phiếu mượn ${loan.MaMuon} đã được gia hạn 1 lần. Mỗi lượt mượn chỉ được gia hạn tối đa 1 lần!`);
+    const info = getLoanStateInfo(loan);
+    if (info.hasExtended) {
+      alert(
+        `Phiếu mượn ${loan.MaMuon} đã được gia hạn 1 lần. Mỗi lượt mượn chỉ được gia hạn tối đa 1 lần!`
+      );
+      return;
+    }
+    if (info.isOverdue) {
+      alert(
+        `Phiếu mượn ${loan.MaMuon} đã quá thời gian trả nên không thể gia hạn!`
+      );
       return;
     }
 
@@ -157,11 +262,14 @@ export default function LoanManagement() {
 
     setSubmittingExtend(true);
     try {
-      const res = await fetch(`${API_URL}/muon-tra/${extendingLoan.MaMuon}/gia-han`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ soNgayGiaHan: days }),
-      });
+      const res = await fetch(
+        `${API_URL}/muon-tra/${extendingLoan.MaMuon}/gia-han`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ soNgayGiaHan: days }),
+        }
+      );
       const data = await res.json();
 
       if (!res.ok) {
@@ -191,16 +299,15 @@ export default function LoanManagement() {
 
   const previewStartDate = extendingLoan?.NgayTra || '';
   const previewEndDate = extendingLoan
-    ? addDaysToDateStr(previewStartDate, Math.min(Math.max(Number(extensionDays) || 0, 0), 30))
+    ? addDaysToDateStr(
+        previewStartDate,
+        Math.min(Math.max(Number(extensionDays) || 0, 0), 30)
+      )
     : '';
 
   return (
     <div className="loan-management">
-      {message && (
-        <div className="loan-message">
-          {message}
-        </div>
-      )}
+      {message && <div className="loan-message">{message}</div>}
 
       {extensionNotice && (
         <div
@@ -213,8 +320,18 @@ export default function LoanManagement() {
             color: '#065f46',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-            <strong>Thông Báo Gia Hạn Phiếu Mượn ({extensionNotice.MaMuon}) — {extensionNotice.SoLanGiaHan || 1}/1 lần</strong>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '6px',
+            }}
+          >
+            <strong>
+              Thông Báo Gia Hạn Phiếu Mượn ({extensionNotice.MaMuon}) —{' '}
+              {extensionNotice.SoLanGiaHan || 1}/1 lần
+            </strong>
             <button
               type="button"
               onClick={() => setExtensionNotice(null)}
@@ -230,14 +347,20 @@ export default function LoanManagement() {
             </button>
           </div>
           <div style={{ fontSize: '13.5px', lineHeight: 1.6 }}>
-            <div><strong>Sách:</strong> {extensionNotice.MaSach} - {extensionNotice.TenSach}</div>
             <div>
-              <strong>Người mượn:</strong> {extensionNotice.MaDocGia}
-              {extensionNotice.HoTen && extensionNotice.HoTen !== 'Chưa cập nhật' ? ` (${extensionNotice.HoTen})` : ''} • {extensionNotice.LoaiDocGia}
+              <strong>Sách:</strong> {extensionNotice.MaSach} -{' '}
+              {extensionNotice.TenSach}
             </div>
             <div>
-              <strong>Số ngày gia hạn:</strong> {extensionNotice.soNgayGiaHan} ngày •{' '}
-              <strong>Ngày bắt đầu:</strong> {extensionNotice.ngayBatDau} •{' '}
+              <strong>Người mượn:</strong> {extensionNotice.MaDocGia}
+              {extensionNotice.HoTen && extensionNotice.HoTen !== 'Chưa cập nhật'
+                ? ` (${extensionNotice.HoTen})`
+                : ''}{' '}
+              • {extensionNotice.LoaiDocGia}
+            </div>
+            <div>
+              <strong>Số ngày gia hạn:</strong> {extensionNotice.soNgayGiaHan}{' '}
+              ngày • <strong>Ngày bắt đầu:</strong> {extensionNotice.ngayBatDau} •{' '}
               <strong>Ngày kết thúc:</strong> {extensionNotice.ngayKetThuc}
             </div>
             <div style={{ marginTop: '4px', color: '#047857' }}>
@@ -277,7 +400,9 @@ export default function LoanManagement() {
               <label className="loan-label">Loại độc giả:</label>
               <select
                 value={form.LoaiDocGia}
-                onChange={(e) => setForm({ ...form, LoaiDocGia: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, LoaiDocGia: e.target.value })
+                }
                 className="loan-input"
               >
                 <option value="Sinh viên">Sinh viên</option>
@@ -320,7 +445,9 @@ export default function LoanManagement() {
                 <input
                   type="date"
                   value={form.NgayMuon}
-                  onChange={(e) => setForm({ ...form, NgayMuon: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, NgayMuon: e.target.value })
+                  }
                   className="loan-input"
                 />
               </div>
@@ -334,11 +461,22 @@ export default function LoanManagement() {
           {createdReceipt && (
             <div className="loan-receipt">
               <h4>Thông tin Phiếu Mượn Vừa Tạo</h4>
-              <p><strong>Mã phiếu:</strong> {createdReceipt.MaMuon}</p>
-              <p><strong>Mã độc giả:</strong> {createdReceipt.MaDocGia} ({createdReceipt.LoaiDocGia})</p>
-              <p><strong>Mã sách:</strong> {createdReceipt.MaSach}</p>
-              <p><strong>Tên sách:</strong> {createdReceipt.TenSach}</p>
-              <p><strong>Ngày mượn:</strong> {createdReceipt.NgayMuon}</p>
+              <p>
+                <strong>Mã phiếu:</strong> {createdReceipt.MaMuon}
+              </p>
+              <p>
+                <strong>Mã độc giả:</strong> {createdReceipt.MaDocGia} (
+                {createdReceipt.LoaiDocGia})
+              </p>
+              <p>
+                <strong>Mã sách:</strong> {createdReceipt.MaSach}
+              </p>
+              <p>
+                <strong>Tên sách:</strong> {createdReceipt.TenSach}
+              </p>
+              <p>
+                <strong>Ngày mượn:</strong> {createdReceipt.NgayMuon}
+              </p>
             </div>
           )}
         </div>
@@ -365,7 +503,9 @@ export default function LoanManagement() {
               <button
                 type="button"
                 onClick={() => setStatusFilter('ALL')}
-                className={`loan-filter-btn loan-filter-all ${statusFilter === 'ALL' ? 'active' : ''}`}
+                className={`loan-filter-btn loan-filter-all ${
+                  statusFilter === 'ALL' ? 'active' : ''
+                }`}
               >
                 Tất cả ({loans.length})
               </button>
@@ -373,7 +513,9 @@ export default function LoanManagement() {
               <button
                 type="button"
                 onClick={() => setStatusFilter('UNRETURNED')}
-                className={`loan-filter-btn loan-filter-unreturned ${statusFilter === 'UNRETURNED' ? 'active' : ''}`}
+                className={`loan-filter-btn loan-filter-unreturned ${
+                  statusFilter === 'UNRETURNED' ? 'active' : ''
+                }`}
               >
                 Chưa trả ({countUnreturned})
               </button>
@@ -381,7 +523,9 @@ export default function LoanManagement() {
               <button
                 type="button"
                 onClick={() => setStatusFilter('RETURNED')}
-                className={`loan-filter-btn loan-filter-returned ${statusFilter === 'RETURNED' ? 'active' : ''}`}
+                className={`loan-filter-btn loan-filter-returned ${
+                  statusFilter === 'RETURNED' ? 'active' : ''
+                }`}
               >
                 Đã trả ({countReturned})
               </button>
@@ -402,52 +546,78 @@ export default function LoanManagement() {
               </thead>
 
               <tbody>
-                {filteredLoans.map((item) => (
-                  <tr key={item.MaMuon}>
-                    <td className="loan-id-cell">{item.MaMuon}</td>
-                    <td>
-                      <strong>{item.MaDocGia}</strong>
-                      <div className="loan-subtext">{item.LoaiDocGia}</div>
-                    </td>
-                    <td>
-                      <strong>{item.MaSach}</strong> - {item.TenSach}
-                    </td>
-                    <td>{item.NgayMuon}</td>
-                    <td>
-                      <span className={`loan-status ${item.TrangThai === 'Đã trả' ? 'returned' : 'unreturned'}`}>
-                        {item.TrangThai}
-                      </span>
-                    </td>
-                    <td>
-                      {item.TrangThai !== 'Đã trả' ? (
-                        <div className="loan-action-group">
-                          <button
-                            type="button"
-                            onClick={() => handleReturnBook(item.MaMuon)}
-                            className="loan-return-btn"
-                          >
-                            Trả sách
-                          </button>
-                          {Number(item.SoLanGiaHan || 0) < 1 ? (
+                {filteredLoans.map((item) => {
+                  const info = getLoanStateInfo(item);
+                  return (
+                    <tr key={item.MaMuon}>
+                      <td className="loan-id-cell">{item.MaMuon}</td>
+                      <td>
+                        <strong>{item.MaDocGia}</strong>
+                        <div className="loan-subtext">{item.LoaiDocGia}</div>
+                      </td>
+                      <td>
+                        <strong>{item.MaSach}</strong> - {item.TenSach}
+                      </td>
+                      <td>{item.NgayMuon}</td>
+                      <td>
+                        <span
+                          className={`loan-status ${
+                            info.isReturned
+                              ? 'returned'
+                              : info.isOverdue
+                              ? 'overdue'
+                              : 'unreturned'
+                          }`}
+                        >
+                          {info.displayStatus}
+                        </span>
+                      </td>
+                      <td>
+                        {!info.isReturned ? (
+                          <div className="loan-action-group">
                             <button
                               type="button"
-                              onClick={() => handleOpenExtendModal(item)}
-                              className="loan-extend-btn"
+                              onClick={() => handleReturnBook(item.MaMuon)}
+                              className="loan-return-btn"
                             >
-                              Gia hạn
+                              Trả sách
                             </button>
-                          ) : (
-                            <span className="loan-returned-date">Đã gia hạn</span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="loan-returned-date">
-                          Đã trả ({item.NgayTra})
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                            {info.canExtend ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenExtendModal(item)}
+                                className="loan-extend-btn"
+                              >
+                                Gia hạn
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled
+                                title={
+                                  info.hasExtended
+                                    ? 'Phiếu đã gia hạn'
+                                    : 'Phiếu đã quá thời gian trả nên không thể gia hạn'
+                                }
+                                className="loan-extend-btn"
+                                style={{
+                                  opacity: 0.5,
+                                  cursor: 'not-allowed',
+                                }}
+                              >
+                                {info.hasExtended ? 'Đã gia hạn' : 'Gia hạn'}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="loan-returned-date">
+                            Đã trả ({item.NgayTra})
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -522,25 +692,56 @@ export default function LoanManagement() {
                 lineHeight: 1.6,
               }}
             >
-              <div><strong>Tên sách:</strong> {extendingLoan.TenSach} ({extendingLoan.MaSach})</div>
-              <div><strong>Tác giả / Thể loại:</strong> {extendingLoan.TacGia} • {extendingLoan.TheLoai}</div>
+              <div>
+                <strong>Tên sách:</strong> {extendingLoan.TenSach} (
+                {extendingLoan.MaSach})
+              </div>
+              <div>
+                <strong>Tác giả / Thể loại:</strong> {extendingLoan.TacGia} •{' '}
+                {extendingLoan.TheLoai}
+              </div>
               <div>
                 <strong>Người mượn:</strong> {extendingLoan.MaDocGia}
-                {extendingLoan.HoTen && extendingLoan.HoTen !== 'Chưa cập nhật' ? ` - ${extendingLoan.HoTen}` : ''} ({extendingLoan.LoaiDocGia})
+                {extendingLoan.HoTen && extendingLoan.HoTen !== 'Chưa cập nhật'
+                  ? ` - ${extendingLoan.HoTen}`
+                  : ''}{' '}
+                ({extendingLoan.LoaiDocGia})
               </div>
-              <div><strong>Email thông báo:</strong> {extendingLoan.Email}</div>
               <div>
-                <strong>Ngày mượn:</strong> {extendingLoan.NgayMuon} • <strong>Hạn hiện tại:</strong> {extendingLoan.NgayTra} •{' '}
+                <strong>Email thông báo:</strong> {extendingLoan.Email}
+              </div>
+              <div>
+                <strong>Ngày mượn:</strong> {extendingLoan.NgayMuon} •{' '}
+                <strong>Hạn hiện tại:</strong> {extendingLoan.NgayTra} •{' '}
                 <strong>Quyền gia hạn:</strong> 0/1 lần
               </div>
             </div>
 
-            <form onSubmit={handleConfirmExtend} style={{ display: 'grid', gap: '12px' }}>
+            <form
+              onSubmit={handleConfirmExtend}
+              style={{ display: 'grid', gap: '12px' }}
+            >
               <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px', color: '#1e293b' }}>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    marginBottom: '6px',
+                    color: '#1e293b',
+                  }}
+                >
                   Số ngày gia hạn thêm (Tối đa 30 ngày, chỉ áp dụng 1 lần) *
                 </label>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: '8px',
+                    alignItems: 'center',
+                    marginBottom: '8px',
+                    flexWrap: 'wrap',
+                  }}
+                >
                   {[7, 15, 30].map((preset) => (
                     <button
                       key={preset}
@@ -549,9 +750,14 @@ export default function LoanManagement() {
                       style={{
                         padding: '5px 12px',
                         borderRadius: '6px',
-                        border: Number(extensionDays) === preset ? '1px solid #085750' : '1px solid #cbd5e1',
-                        background: Number(extensionDays) === preset ? '#EAF7F6' : '#ffffff',
-                        color: Number(extensionDays) === preset ? '#085750' : '#334155',
+                        border:
+                          Number(extensionDays) === preset
+                            ? '1px solid #085750'
+                            : '1px solid #cbd5e1',
+                        background:
+                          Number(extensionDays) === preset ? '#EAF7F6' : '#ffffff',
+                        color:
+                          Number(extensionDays) === preset ? '#085750' : '#334155',
                         fontWeight: 600,
                         fontSize: '12.5px',
                         cursor: 'pointer',
@@ -583,12 +789,26 @@ export default function LoanManagement() {
                   color: '#085750',
                 }}
               >
-                <div><strong>Số ngày gia hạn:</strong> {Number(extensionDays) || 0} ngày</div>
-                <div><strong>Ngày bắt đầu:</strong> {previewStartDate}</div>
-                <div><strong>Ngày kết thúc:</strong> {previewEndDate}</div>
+                <div>
+                  <strong>Số ngày gia hạn:</strong> {Number(extensionDays) || 0}{' '}
+                  ngày
+                </div>
+                <div>
+                  <strong>Ngày bắt đầu:</strong> {previewStartDate}
+                </div>
+                <div>
+                  <strong>Ngày kết thúc:</strong> {previewEndDate}
+                </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '10px',
+                  marginTop: '6px',
+                }}
+              >
                 <button
                   type="button"
                   disabled={submittingExtend}

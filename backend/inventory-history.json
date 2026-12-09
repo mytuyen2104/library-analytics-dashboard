@@ -1,5 +1,14 @@
 [
   {
+    "id": 1796791272655,
+    "thoiGian": "11:41:12 9/12/2026",
+    "loaiHanhDong": "Thêm đầu sách mới",
+    "maSach": "S0176",
+    "tenSach": "Lập trình c++",
+    "soLuongThem": 1,
+    "tonSauNhap": 1
+  },
+  {
     "id": 1796001535839,
     "thoiGian": "08:18:55 30/11/2026",
     "loaiHanhDong": "Thêm đầu sách mới",

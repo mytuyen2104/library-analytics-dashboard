@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import logoUlm from '../assets/Logo-ULM.svg';
+import uthImg from '../assets/uth.png';
 import '../styles/ReaderPortal.css';
 
 const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -10,15 +11,16 @@ const API_URL = TRIMMED_API_URL.endsWith('/api')
 
 const SESSION_KEY = 'library_reader_session_v1';
 const READER_TAB_KEY = 'library_reader_active_tab_v1';
-const VALID_READER_TABS = new Set(['profile', 'books', 'loans', 'online']);
+const VALID_READER_TABS = new Set(['profile', 'books', 'loans', 'online', 'rules']);
 
 // Đổi số giờ cần bù nếu backend/DB trả mốc thời gian lệch giờ cố định (VD: -6 hoặc +7)
 const TIME_OFFSET_HOURS = 0;
+const FINE_PER_DAY = 1000;
 
 const QUICK_BOT_PROMPTS = [
   'Quy định mượn & gia hạn sách',
+  'Phí phạt quá hạn tính thế nào?',
   'Cách nhận sách đặt online',
-  'Kiểm tra phiếu đang mượn',
 ];
 
 const getSeenMsgKey = (maDocGia) =>
@@ -30,6 +32,12 @@ const parseDateSafe = (val) => {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return null;
   return new Date(d.getTime() + TIME_OFFSET_HOURS * 60 * 60 * 1000);
+};
+
+const toMidnightDate = (val) => {
+  const d = parseDateSafe(val);
+  if (!d) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 };
 
 const formatDateTime = (val) => {
@@ -53,7 +61,93 @@ const formatDate = (val) => {
   return d.toLocaleDateString('vi-VN');
 };
 
-export default function ReaderPortal() {
+const formatVnd = (amount) =>
+  `${Math.max(0, Number(amount || 0)).toLocaleString('vi-VN')}đ`;
+
+const getLoanOverdueInfo = (loan, now = new Date()) => {
+  const effectiveDueRaw =
+    loan?.HanTraSauGiaHan ||
+    loan?.NgayHanTraMoi ||
+    loan?.HanTraMoi ||
+    loan?.HanTra ||
+    null;
+
+  const dueMidnight = toMidnightDate(effectiveDueRaw);
+  const returnedMidnight = loan?.NgayTra ? toMidnightDate(loan.NgayTra) : null;
+  const isReturned =
+    Boolean(returnedMidnight) ||
+    String(loan?.TrangThai || '').toLowerCase().includes('đã trả');
+
+  const endMidnight =
+    isReturned && returnedMidnight
+      ? returnedMidnight
+      : new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const msPerDay = 1000 * 60 * 60 * 24;
+  let overdueDays = 0;
+
+  if (dueMidnight) {
+    overdueDays = Math.max(
+      0,
+      Math.floor((endMidnight.getTime() - dueMidnight.getTime()) / msPerDay)
+    );
+  } else {
+    overdueDays = Math.max(0, Number(loan?.SoNgayTreHan ?? loan?.SoNgayTre ?? 0));
+  }
+
+  return {
+    overdueDays,
+    fineAmount: overdueDays * FINE_PER_DAY,
+    effectiveDueRaw,
+  };
+};
+
+const getReaderBorrowedCount = (reader) => {
+  const raw =
+    reader?.TongLuotMuon ??
+    reader?.TongSachMuon ??
+    reader?.SoSachDaMuon ??
+    reader?.SoLanMuon ??
+    reader?.TongMuon ??
+    0;
+  const num = Number(raw);
+  return Number.isFinite(num) ? Math.max(0, num) : 0;
+};
+
+const extractArrayPayload = (payload) => {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.items)) return payload.items;
+  if (Array.isArray(payload?.data)) return payload.data;
+  if (Array.isArray(payload?.books)) return payload.books;
+  if (Array.isArray(payload?.sach)) return payload.sach;
+  if (Array.isArray(payload?.loans)) return payload.loans;
+  if (Array.isArray(payload?.muonTra)) return payload.muonTra;
+  return [];
+};
+
+const getMonthKeyFromLoan = (loan) => {
+  const raw = String(loan?.NgayMuon ?? loan?.ngayMuon ?? '').trim();
+  const isoMatch = raw.match(/^(\d{4})[-/](\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${String(Number(isoMatch[2])).padStart(2, '0')}`;
+  }
+  const vnMatch = raw.match(/^\d{1,2}[-/](\d{1,2})[-/](\d{4})/);
+  if (vnMatch) {
+    return `${vnMatch[2]}-${String(Number(vnMatch[1])).padStart(2, '0')}`;
+  }
+  const d = parseDateSafe(raw);
+  if (!d) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+const formatMonthKeyLabel = (monthKey) => {
+  if (!monthKey || monthKey === 'ALL') return 'Tất cả các tháng';
+  const parts = String(monthKey).split('-');
+  if (parts.length !== 2) return monthKey;
+  return `Tháng ${Number(parts[1])}/${parts[0]}`;
+};
+
+export default function ReaderPortal({ onLogout }) {
   const [session, setSession] = useState(() => {
     try {
       const raw = localStorage.getItem(SESSION_KEY);
@@ -64,10 +158,13 @@ export default function ReaderPortal() {
   });
 
   // Form đăng nhập độc giả
-  const [loginEmail, setLoginEmail] = useState('');
+  const [loginMaSvGv, setLoginMaSvGv] = useState('');
   const [loginCode, setLoginCode] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
+
+  // Hộp xác nhận đăng xuất tương thích mọi thiết bị
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   // Dữ liệu cổng độc giả (giữ nguyên tab khi F5)
   const [activeTab, setActiveTab] = useState(() => {
@@ -82,10 +179,14 @@ export default function ReaderPortal() {
   const [hasOverdue, setHasOverdue] = useState(false);
   const [books, setBooks] = useState([]);
   const [loans, setLoans] = useState([]);
+  const [allLoans, setAllLoans] = useState([]);
   const [reservations, setReservations] = useState([]);
+  const [leaderboardReaders, setLeaderboardReaders] = useState([]);
+  const [selectedHotMonth, setSelectedHotMonth] = useState('CURRENT');
   const [bookSearch, setBookSearch] = useState('');
   const [loadingData, setLoadingData] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
+  const [heroScrollProgress, setHeroScrollProgress] = useState(0);
 
   // Form mượn sách online
   const [reqBookCode, setReqBookCode] = useState('');
@@ -110,16 +211,43 @@ export default function ReaderPortal() {
     {
       id: 'welcome',
       role: 'bot',
-      text: 'Xin chào! Mình là trợ lý ảo thư viện. Bạn có thể hỏi về sách đang rỗi, gia hạn phiếu, nhận sách online hoặc bấm "Nhắn tin" để trao đổi trực tiếp với thủ thư.',
+      text: 'Chào bạn! Mình là trợ lý thư viện. Bạn có thể hỏi nhanh cách đặt mượn sách online, gia hạn phiếu mượn, cách tính phí phạt quá hạn (1.000đ/ngày) hoặc bấm "Nhắn tin" để trao đổi trực tiếp với thủ thư.',
     },
   ]);
 
+  const heroSectionRef = useRef(null);
+  const belowHeroRef = useRef(null);
   const chatSectionRef = useRef(null);
   const chatBoxRef = useRef(null);
   const chatInputRef = useRef(null);
   const botBoxRef = useRef(null);
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
+
+  useEffect(() => {
+    const handleScroll = () => {
+      const heroEl = heroSectionRef.current;
+      const heroHeight = heroEl ? heroEl.offsetHeight : 480;
+      const fadeRange = Math.max(180, heroHeight * 0.75);
+      const progress = Math.min(1, Math.max(0, window.scrollY / fadeRange));
+      setHeroScrollProgress(progress);
+    };
+
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  useEffect(() => {
+    if (!logoutConfirmOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setLogoutConfirmOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [logoutConfirmOpen]);
 
   useEffect(() => {
     try {
@@ -217,6 +345,32 @@ export default function ReaderPortal() {
     }
   };
 
+  const fetchLeaderboard = async () => {
+    try {
+      const [dgRes, mtRes, bkRes] = await Promise.all([
+        fetch(`${API_URL}/doc-gia`),
+        fetch(`${API_URL}/muon-tra`),
+        fetch(`${API_URL}/sach`),
+      ]);
+
+      if (dgRes.ok) {
+        const dgData = await dgRes.json();
+        setLeaderboardReaders(extractArrayPayload(dgData));
+      }
+      if (mtRes.ok) {
+        const mtData = await mtRes.json();
+        setAllLoans(extractArrayPayload(mtData));
+      }
+      if (bkRes.ok) {
+        const bkData = await bkRes.json();
+        const bkList = extractArrayPayload(bkData);
+        if (bkList.length > 0) setBooks(bkList);
+      }
+    } catch {
+      // Bỏ qua lỗi mạng tạm thời khi cập nhật bảng xếp hạng
+    }
+  };
+
   const fetchPortalData = async (maDocGia) => {
     setLoadingData(true);
     try {
@@ -235,11 +389,11 @@ export default function ReaderPortal() {
 
       if (bkRes.ok) {
         const bkData = await bkRes.json();
-        const list = Array.isArray(bkData) ? bkData : bkData.items || bkData.books || [];
+        const list = extractArrayPayload(bkData);
         setBooks(list);
       }
 
-      await fetchMessages(maDocGia);
+      await Promise.all([fetchMessages(maDocGia), fetchLeaderboard()]);
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
     } finally {
@@ -253,20 +407,168 @@ export default function ReaderPortal() {
     const chatTimer = setInterval(() => {
       fetchMessages(session.MaDocGia);
     }, 5000);
-    return () => clearInterval(chatTimer);
+    const rankTimer = setInterval(() => {
+      fetchLeaderboard();
+    }, 10000);
+    return () => {
+      clearInterval(chatTimer);
+      clearInterval(rankTimer);
+    };
   }, [session?.MaDocGia]);
+
+  const topThreeReaders = useMemo(() => {
+    const mergedMap = new Map();
+    const currentCode = String(readerInfo?.MaDocGia || session?.MaDocGia || '')
+      .trim()
+      .toUpperCase();
+
+    for (const r of leaderboardReaders) {
+      const code = String(r?.MaDocGia || '').trim().toUpperCase();
+      if (!code) continue;
+      mergedMap.set(code, {
+        ...r,
+        MaDocGia: code,
+        borrowedCount: getReaderBorrowedCount(r),
+      });
+    }
+
+    if (currentCode) {
+      const existing = mergedMap.get(currentCode) || {
+        ...(readerInfo || session || {}),
+        MaDocGia: currentCode,
+      };
+      const liveLoanCount = Array.isArray(loans) ? loans.length : 0;
+      const bestCount = Math.max(getReaderBorrowedCount(existing), liveLoanCount);
+      mergedMap.set(currentCode, {
+        ...existing,
+        HoTen: readerInfo?.HoTen || existing.HoTen || '',
+        LoaiDocGia: readerInfo?.LoaiDocGia || existing.LoaiDocGia || 'Độc giả',
+        borrowedCount: bestCount,
+      });
+    }
+
+    const sorted = Array.from(mergedMap.values())
+      .filter((item) => item.borrowedCount > 0)
+      .sort((a, b) => {
+        if (b.borrowedCount !== a.borrowedCount) {
+          return b.borrowedCount - a.borrowedCount;
+        }
+        return String(a.MaDocGia).localeCompare(String(b.MaDocGia), 'vi');
+      })
+      .slice(0, 3);
+
+    const maxCount = sorted[0]?.borrowedCount || 1;
+    return sorted.map((item, idx) => ({
+      ...item,
+      rank: idx + 1,
+      percent: Math.max(16, Math.round((item.borrowedCount / maxCount) * 100)),
+      isCurrentUser: Boolean(currentCode && item.MaDocGia === currentCode),
+    }));
+  }, [leaderboardReaders, readerInfo, session, loans]);
+
+  const combinedLoansForHotBooks = useMemo(() => {
+    const map = new Map();
+    const pushLoan = (l, idx) => {
+      if (!l) return;
+      const key =
+        String(l?.MaMuon ?? l?.maMuon ?? '').trim().toUpperCase() ||
+        `${String(l?.MaSach ?? l?.maSach ?? '').trim().toUpperCase()}-${getMonthKeyFromLoan(l)}-${idx}`;
+      if (!map.has(key)) {
+        map.set(key, l);
+      }
+    };
+    allLoans.forEach((l, i) => pushLoan(l, i));
+    loans.forEach((l, i) => pushLoan(l, i + allLoans.length));
+    return Array.from(map.values());
+  }, [allLoans, loans]);
+
+  const availableHotMonths = useMemo(() => {
+    const monthSet = new Set();
+    for (const l of combinedLoansForHotBooks) {
+      const mk = getMonthKeyFromLoan(l);
+      if (mk) monthSet.add(mk);
+    }
+    const now = new Date();
+    const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    monthSet.add(currentMonthKey);
+    return {
+      months: Array.from(monthSet).sort((a, b) => b.localeCompare(a)),
+      currentMonthKey,
+    };
+  }, [combinedLoansForHotBooks]);
+
+  const effectiveHotMonth = useMemo(() => {
+    if (selectedHotMonth === 'CURRENT') {
+      return availableHotMonths.currentMonthKey;
+    }
+    return selectedHotMonth;
+  }, [selectedHotMonth, availableHotMonths.currentMonthKey]);
+
+  const topThreeHotBooks = useMemo(() => {
+    const bookMap = new Map();
+    for (const b of books) {
+      const code = String(b?.MaSach ?? b?.maSach ?? '').trim().toUpperCase();
+      if (!code) continue;
+      bookMap.set(code, b);
+    }
+
+    const countByBook = new Map();
+    for (const l of combinedLoansForHotBooks) {
+      const mk = getMonthKeyFromLoan(l);
+      if (effectiveHotMonth !== 'ALL' && mk !== effectiveHotMonth) continue;
+
+      const maSach = String(l?.MaSach ?? l?.maSach ?? '').trim().toUpperCase();
+      if (!maSach) continue;
+
+      const bookMeta = bookMap.get(maSach);
+      const prev = countByBook.get(maSach) || {
+        MaSach: maSach,
+        TenSach:
+          bookMeta?.TenSach ||
+          l?.TenSach ||
+          l?.tenSach ||
+          maSach,
+        TacGia: bookMeta?.TacGia || l?.TacGia || '',
+        TheLoai: bookMeta?.TheLoai || l?.TheLoai || '',
+        SoBanHienCo: Number(bookMeta?.SoBanHienCo ?? l?.SoBanHienCo ?? 0),
+        loanCount: 0,
+      };
+      prev.loanCount += 1;
+      countByBook.set(maSach, prev);
+    }
+
+    const sorted = Array.from(countByBook.values())
+      .filter((item) => item.loanCount > 0)
+      .sort((a, b) => {
+        if (b.loanCount !== a.loanCount) {
+          return b.loanCount - a.loanCount;
+        }
+        return String(a.MaSach).localeCompare(String(b.MaSach), 'vi');
+      })
+      .slice(0, 3);
+
+    const maxLoans = sorted[0]?.loanCount || 1;
+    return sorted.map((item, idx) => ({
+      ...item,
+      rank: idx + 1,
+      percent: Math.max(18, Math.round((item.loanCount / maxLoans) * 100)),
+    }));
+  }, [books, combinedLoansForHotBooks, effectiveHotMonth]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
     setAuthLoading(true);
     try {
+      const cleanMaSvGv = loginMaSvGv.trim();
+      const cleanMaDocGia = loginCode.trim().toUpperCase();
       const res = await fetch(`${API_URL}/reader-portal/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: loginEmail.trim(),
-          maDocGia: loginCode.trim().toUpperCase(),
+          maSvGv: cleanMaSvGv,
+          maSV_NV: cleanMaSvGv,
+          maDocGia: cleanMaDocGia,
         }),
       });
       const data = await res.json();
@@ -283,8 +585,21 @@ export default function ReaderPortal() {
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem(SESSION_KEY);
+  const requestLogout = () => {
+    setLogoutConfirmOpen(true);
+  };
+
+  const confirmLogout = () => {
+    setLogoutConfirmOpen(false);
+    try {
+      localStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(READER_TAB_KEY);
+      sessionStorage.removeItem('userRole');
+      sessionStorage.removeItem('isAdminLoggedIn');
+    } catch {
+      // Bỏ qua lỗi lưu trữ trình duyệt nếu có
+    }
+
     setSession(null);
     setReaderInfo(null);
     setLoans([]);
@@ -293,6 +608,13 @@ export default function ReaderPortal() {
     setChatOpen(false);
     setBotOpen(false);
     setFeedback({ type: '', text: '' });
+
+    if (typeof onLogout === 'function') {
+      onLogout();
+    }
+
+    // Đổi '/' thành '/login' nếu trang đăng nhập chung của bạn đang đặt ở '/login'
+    window.location.replace('/');
   };
 
   const handleToggleChat = () => {
@@ -307,23 +629,32 @@ export default function ReaderPortal() {
     }
   };
 
+  const jumpToTab = (tabName) => {
+    setActiveTab(tabName);
+    setTimeout(() => {
+      belowHeroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
   const buildLocalBotReply = (question) => {
     const q = question.toLowerCase();
     const activeLoanCount = loans.filter((l) => l.TrangThai !== 'Đã trả').length;
     const readyCount = reservations.filter((r) => r.TrangThai === 'Sẵn sàng nhận').length;
 
+    if (q.includes('phạt') || q.includes('trễ') || q.includes('quá hạn')) {
+      return `Phí phạt quá hạn là 1.000đ/ngày, tính kể từ ngày bắt buộc trả gần nhất (nếu đã gia hạn thì tính từ ngày hạn trả sau khi gia hạn). ${
+        hasOverdue
+          ? 'Hiện bạn đang có phiếu quá hạn, hãy kiểm tra chi tiết ngày trễ và phí phạt ở tab "3. Sách đang & đã mượn".'
+          : 'Hiện bạn không có phiếu quá hạn.'
+      }`;
+    }
     if (q.includes('gia hạn') || q.includes('mượn')) {
-      return `Mỗi phiếu đang mượn có thể gia hạn thêm 7, 14 hoặc 30 ngày (tối đa 1 lần/phiếu) tại tab "3. Sách đã & đang mượn". Hiện bạn có ${activeLoanCount} phiếu chưa trả và ${availableBooks.length} đầu sách đang rỗi.`;
+      return `Mỗi phiếu đang mượn có thể gia hạn thêm 7, 14 hoặc 30 ngày (tối đa 1 lần/phiếu) tại tab "3. Sách đang & đã mượn". Hiện bạn có ${activeLoanCount} phiếu chưa trả và ${availableBooks.length} đầu sách còn trống.`;
     }
     if (q.includes('nhận') || q.includes('online') || q.includes('đặt')) {
-      return `Khi phiếu ở tab "4. Mượn sách online" chuyển sang "Sẵn sàng nhận", bạn bấm "Xác nhận đã nhận sách" để tạo phiếu mượn tự động. Hiện bạn có ${readyCount} phiếu sẵn sàng nhận.`;
+      return `Khi phiếu ở tab "4. Đặt mượn online" chuyển sang "Sẵn sàng nhận", bạn bấm "Xác nhận đã nhận sách" để tạo phiếu mượn tự động. Hiện bạn có ${readyCount} phiếu sẵn sàng nhận.`;
     }
-    if (q.includes('phiếu') || q.includes('quá hạn')) {
-      return hasOverdue
-        ? 'Tài khoản của bạn đang có phiếu quá hạn. Vui lòng trả sách sớm hoặc bấm "Nhắn tin" để trao đổi trực tiếp với quản lý.'
-        : `Bạn hiện có ${loans.length} phiếu mượn (${activeLoanCount} phiếu chưa trả) và không có phiếu quá hạn.`;
-    }
-    return `Bạn hiện có ${availableBooks.length} đầu sách đang rỗi và ${reservations.length} phiếu đặt online. Nếu cần hỗ trợ cụ thể, hãy bấm "Nhắn tin" để gửi tin trực tiếp tới quản lý thư viện nhé.`;
+    return `Bạn hiện có ${availableBooks.length} đầu sách còn trống và ${reservations.length} phiếu đặt online. Bạn cũng có thể xem chi tiết cách mượn sách và phí phạt ở tab "5. Hướng dẫn & nội quy".`;
   };
 
   const handleAskBot = async (presetText) => {
@@ -385,10 +716,27 @@ export default function ReaderPortal() {
     });
   }, [books, bookSearch]);
 
+  const selectedBook = useMemo(() => {
+    const code = String(reqBookCode || '').trim().toLowerCase();
+    if (!code) return null;
+    return (
+      books.find((b) => String(b?.MaSach || '').trim().toLowerCase() === code) ||
+      null
+    );
+  }, [books, reqBookCode]);
+
+  const activeLoansCount = useMemo(
+    () => loans.filter((l) => l.TrangThai !== 'Đã trả').length,
+    [loans]
+  );
+
   const handleSelectBookToBorrow = (maSach) => {
     setReqBookCode(maSach);
     setActiveTab('online');
     setFeedback({ type: '', text: '' });
+    setTimeout(() => {
+      belowHeroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
   };
 
   const handleCreateOnlineRequest = async (e) => {
@@ -519,6 +867,47 @@ export default function ReaderPortal() {
     }
   };
 
+  const renderLogoutModal = () => {
+    if (!logoutConfirmOpen) return null;
+    const readerLabel = readerInfo?.HoTen || readerInfo?.MaDocGia || 'độc giả';
+
+    return (
+      <div
+        className="reader-logout-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reader-logout-title"
+        onClick={() => setLogoutConfirmOpen(false)}
+      >
+        <div
+          className="reader-logout-modal"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h3 id="reader-logout-title">Xác nhận đăng xuất</h3>
+          <p>
+            Bạn có chắc chắn muốn đăng xuất khỏi tài khoản <strong>{readerLabel}</strong> không?
+          </p>
+          <div className="reader-logout-actions">
+            <button
+              type="button"
+              onClick={() => setLogoutConfirmOpen(false)}
+              className="reader-btn-outline"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={confirmLogout}
+              className="reader-btn-primary"
+            >
+              Đăng xuất
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // Màn hình đăng nhập độc giả khi chưa đăng nhập
   if (!session) {
     return (
@@ -530,27 +919,27 @@ export default function ReaderPortal() {
             </div>
             <div>
               <div className="reader-brand" style={{ marginBottom: 2 }}>
-                CỔNG THÔNG TIN ĐỘC GIẢ
+                GÓC ĐỘC GIẢ THƯ VIỆN
               </div>
-              <h2 style={{ margin: 0 }}>Đăng nhập tài khoản độc giả</h2>
+              <h2 style={{ margin: 0 }}>Đăng nhập xem sách &amp; mượn online</h2>
             </div>
           </div>
           <p className="reader-desc" style={{ marginTop: 0 }}>
-            Trang web hỗ trợ độc giả tra cứu đầu sách đang rỗi, đặt mượn sách online, xác nhận nhận
-            sách, gia hạn phiếu mượn và nhắn tin trực tiếp với thủ thư. Nhập Email đã đăng ký và Mã
-            độc giả để bắt đầu.
+            Dành cho sinh viên, giảng viên và bạn đọc: tìm sách còn trống trên kệ, gửi yêu cầu
+            mượn online, gia hạn sách đang mượn hoặc nhắn tin hỏi thủ thư khi cần hỗ trợ. Hãy nhập{' '}
+            <strong>Mã SV / Mã GV</strong> và <strong>Mã độc giả</strong> của bạn để bắt đầu.
           </p>
 
           {authError && <div className="reader-alert reader-alert--error">{authError}</div>}
 
           <label className="reader-label">
-            Email đã đăng ký
+            Mã SV / Mã GV
             <input
-              type="email"
+              type="text"
               required
-              value={loginEmail}
-              onChange={(e) => setLoginEmail(e.target.value)}
-              placeholder="VD: sv@uth.edu.vn"
+              value={loginMaSvGv}
+              onChange={(e) => setLoginMaSvGv(e.target.value)}
+              placeholder="VD: 2251120001 hoặc GV001"
               className="reader-input"
             />
           </label>
@@ -568,7 +957,7 @@ export default function ReaderPortal() {
           </label>
 
           <button type="submit" disabled={authLoading} className="reader-btn-primary reader-btn-full">
-            {authLoading ? 'Đang kiểm tra...' : 'Đăng nhập vào trang độc giả'}
+            {authLoading ? 'Đang kiểm tra...' : 'Vào trang độc giả'}
           </button>
         </form>
       </div>
@@ -576,497 +965,914 @@ export default function ReaderPortal() {
   }
 
   const unreadCount = unreadFromAdminOrSystem.length;
+  const heroFadeOpacity = Math.max(0.12, 1 - heroScrollProgress * 0.88);
+  const heroFadeY = heroScrollProgress * -18;
 
   return (
-    <div className="reader-page">
-      <header className="reader-topbar">
-        <div className="reader-brand-row">
-          <div className="reader-logo-box">
-            <img src={logoUlm} alt="Logo ULM" className="reader-logo-img" />
-          </div>
-          <div>
-            <div className="reader-brand">CỔNG ĐỘC GIẢ THƯ VIỆN • ULM</div>
-            <h1 className="reader-welcome">
-              Xin chào, {readerInfo?.HoTen || readerInfo?.MaDocGia} ({readerInfo?.MaDocGia})
-            </h1>
-            <p className="reader-desc">
-              Cổng dịch vụ trực tuyến dành cho độc giả: tra cứu sách đang rỗi, đăng ký mượn sách
-              online, xác nhận nhận sách, theo dõi &amp; gia hạn phiếu mượn, và trao đổi trực tiếp với
-              quản lý thư viện.
-            </p>
-          </div>
-        </div>
+    <div className="reader-page reader-page--hero">
+      {renderLogoutModal()}
+
+      {/* KHỐI MỞ ĐẦU GỘP CHUNG GỌN GÀNG, MỜ DẦN KHI LƯỚT XUỐNG */}
+      <section
+        ref={heroSectionRef}
+        className="reader-hero-band"
+        aria-label="Giới thiệu cổng độc giả thư viện"
+      >
         <div
+          className="reader-hero-bg"
           style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'flex-end',
-            gap: 6,
+            opacity: heroFadeOpacity,
+            transform: `scale(${1 + heroScrollProgress * 0.04})`,
           }}
         >
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              type="button"
-              onClick={handleToggleChat}
-              aria-expanded={chatOpen}
-              className="reader-btn-primary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 7,
-              }}
-            >
-              <span>{chatOpen ? 'Đóng khung nhắn tin' : 'Nhắn tin'}</span>
-              {unreadCount > 0 && (
-                <span
+          <img
+            src={uthImg}
+            alt="Trường Đại học Giao thông vận tải TP. Hồ Chí Minh (UTH)"
+          />
+          <div className="reader-hero-scrim" />
+        </div>
+
+        <div
+          className="reader-hero-shell"
+          style={{
+            opacity: heroFadeOpacity,
+            transform: `translateY(${heroFadeY}px)`,
+          }}
+        >
+          <div className="reader-hero-top">
+            <div className="reader-brand-row">
+              <div className="reader-logo-box">
+                <img src={logoUlm} alt="Logo ULM" className="reader-logo-img" />
+              </div>
+              <div>
+                <div className="reader-brand">GÓC ĐỘC GIẢ THƯ VIỆN • UTH</div>
+                <h1 className="reader-welcome">
+                  Xin chào, {readerInfo?.HoTen || readerInfo?.MaDocGia} ({readerInfo?.MaDocGia})
+                </h1>
+              </div>
+            </div>
+
+            <div className="reader-hero-actions-col">
+              <div className="reader-hero-btns">
+                <button
+                  type="button"
+                  onClick={handleToggleChat}
+                  aria-expanded={chatOpen}
+                  className="reader-btn-primary"
                   style={{
-                    background: '#dc2626',
-                    color: '#ffffff',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    padding: '2px 7px',
-                    borderRadius: 999,
-                    lineHeight: 1.2,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 7,
                   }}
                 >
-                  {unreadCount} mới
-                </span>
+                  <span>{chatOpen ? 'Đóng khung nhắn tin' : 'Nhắn tin'}</span>
+                  {unreadCount > 0 && (
+                    <span
+                      style={{
+                        background: '#dc2626',
+                        color: '#ffffff',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: '2px 7px',
+                        borderRadius: 999,
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      {unreadCount} mới
+                    </span>
+                  )}
+                </button>
+                <button type="button" onClick={requestLogout} className="reader-btn-outline">
+                  Đăng xuất
+                </button>
+              </div>
+
+              {latestAlertItem && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!chatOpen) {
+                      setChatOpen(true);
+                      markMessagesAsSeen(readerInfo?.MaDocGia, messages);
+                    }
+                    setTimeout(() => {
+                      chatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      chatInputRef.current?.focus();
+                    }, 150);
+                  }}
+                  style={{
+                    background: unreadCount > 0 ? '#fef2f2' : '#f0fdfa',
+                    border: `1px solid ${unreadCount > 0 ? '#fecaca' : '#99f6e4'}`,
+                    color: unreadCount > 0 ? '#991b1b' : '#0f766e',
+                    borderRadius: 8,
+                    padding: '4px 10px',
+                    fontSize: 12,
+                    maxWidth: 340,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                  title={latestAlertItem.NoiDung}
+                >
+                  {unreadCount > 0 ? '● Thông báo mới: ' : 'Thông báo: '}
+                  {latestAlertItem.NoiDung}
+                </button>
               )}
-            </button>
-            <button type="button" onClick={handleLogout} className="reader-btn-outline">
-              Đăng xuất
+            </div>
+          </div>
+
+          <div className="reader-hero-divider" />
+
+          <div className="reader-hero-grid">
+            <div className="reader-hero-intro">
+              <h2>Không gian tra cứu, đặt mượn &amp; theo dõi sách dành cho độc giả</h2>
+              <p>
+                Tìm sách còn trống trên kệ, gửi yêu cầu mượn online trước khi lên thư viện, xác nhận
+                nhận sách khi được thông báo đã sẵn sàng, gia hạn thêm thời gian đọc (tối đa 1 lần) và
+                nhắn tin trực tiếp với thủ thư khi cần hỗ trợ.
+              </p>
+              <div className="reader-intro-actions">
+                <button
+                  type="button"
+                  onClick={() => jumpToTab('books')}
+                  className="reader-btn-primary"
+                >
+                  Tìm sách còn trống
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToTab('online')}
+                  className="reader-btn-outline"
+                >
+                  Đặt mượn online
+                </button>
+              </div>
+            </div>
+
+            <div className="reader-hero-metrics">
+              <button
+                type="button"
+                className="reader-metric-card"
+                onClick={() => jumpToTab('books')}
+              >
+                <strong>{availableBooks.length}</strong>
+                <span>Đầu sách còn trống</span>
+              </button>
+              <button
+                type="button"
+                className="reader-metric-card"
+                onClick={() => jumpToTab('loans')}
+              >
+                <strong>{activeLoansCount}</strong>
+                <span>Phiếu đang mượn</span>
+              </button>
+              <button
+                type="button"
+                className="reader-metric-card"
+                onClick={() => jumpToTab('online')}
+              >
+                <strong>{reservations.length}</strong>
+                <span>Phiếu đặt online</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* CÁC PHẦN BÊN DƯỚI NỐI TIẾP GỌN GÀNG */}
+      <div ref={belowHeroRef} className="reader-below-hero">
+        {/* BẢNG VINH DANH TOP 3 ĐỘC GIẢ MƯỢN SÁCH NHIỀU NHẤT (CẬP NHẬT THỰC TẾ) */}
+        <section className="reader-top3-section" aria-label="Top 3 độc giả mượn sách nhiều nhất">
+          <div className="reader-top3-header">
+            <div className="reader-top3-title-wrap">
+              <span className="reader-top3-badge">★ VINH DANH NỔI BẬT</span>
+              <h3>Top 3 độc giả mượn sách nhiều nhất</h3>
+              <p>Xếp hạng tự động theo số lượng sách đã mượn thực tế — có người mượn nhiều hơn sẽ đổi hạng ngay.</p>
+            </div>
+            <button
+              type="button"
+              onClick={fetchLeaderboard}
+              className="reader-btn-outline reader-top3-refresh"
+            >
+              Cập nhật ngay
             </button>
           </div>
 
-          {latestAlertItem && (
-            <button
-              type="button"
-              onClick={() => {
-                if (!chatOpen) {
-                  setChatOpen(true);
-                  markMessagesAsSeen(readerInfo?.MaDocGia, messages);
-                }
-                setTimeout(() => {
-                  chatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  chatInputRef.current?.focus();
-                }, 150);
-              }}
-              style={{
-                background: unreadCount > 0 ? '#fef2f2' : '#f0fdfa',
-                border: `1px solid ${unreadCount > 0 ? '#fecaca' : '#99f6e4'}`,
-                color: unreadCount > 0 ? '#991b1b' : '#0f766e',
-                borderRadius: 8,
-                padding: '4px 10px',
-                fontSize: 12,
-                maxWidth: 340,
-                textAlign: 'left',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-              title={latestAlertItem.NoiDung}
-            >
-              {unreadCount > 0 ? '● Thông báo mới: ' : 'Thông báo: '}
-              {latestAlertItem.NoiDung}
-            </button>
-          )}
-        </div>
-      </header>
+          {topThreeReaders.length === 0 ? (
+            <div className="reader-top3-empty">
+              Chưa có dữ liệu độc giả mượn sách nổi bật để xếp hạng.
+            </div>
+          ) : (
+            <div className="reader-top3-grid">
+              {topThreeReaders.map((item) => {
+                const medalText =
+                  item.rank === 1 ? '🥇 Hạng 1' : item.rank === 2 ? '🥈 Hạng 2' : '🥉 Hạng 3';
 
-      {hasOverdue && (
-        <div className="reader-alert reader-alert--warn">
-          Bạn hiện có phiếu mượn quá hạn chưa trả. Vui lòng trả sách sớm để tránh bị hạn chế mượn mới.
-        </div>
-      )}
+                return (
+                  <div
+                    key={item.MaDocGia}
+                    className={`reader-top3-card reader-top3-card--rank-${item.rank} ${
+                      item.isCurrentUser ? 'is-current-reader' : ''
+                    }`}
+                  >
+                    <div className="reader-top3-shine" />
+                    <div className="reader-top3-card-top">
+                      <span className="reader-top3-medal">{medalText}</span>
+                      {item.isCurrentUser && (
+                        <span className="reader-top3-you">Bạn</span>
+                      )}
+                    </div>
 
-      {feedback.text && (
-        <div
-          className={`reader-alert ${
-            feedback.type === 'error' ? 'reader-alert--error' : 'reader-alert--success'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
+                    <div className="reader-top3-user">
+                      <div className="reader-top3-avatar">
+                        {(item.HoTen || item.MaDocGia).charAt(0).toUpperCase()}
+                      </div>
+                      <div className="reader-top3-info">
+                        <strong>{item.HoTen || item.MaDocGia}</strong>
+                        <span>
+                          {item.MaDocGia} • {item.LoaiDocGia || 'Độc giả'}
+                        </span>
+                      </div>
+                    </div>
 
-      <nav className="reader-tabs">
-        <button
-          type="button"
-          className={`reader-tab ${activeTab === 'profile' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('profile')}
-        >
-          1. Thông tin độc giả
-        </button>
-        <button
-          type="button"
-          className={`reader-tab ${activeTab === 'books' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('books')}
-        >
-          2. Sách đang rỗi ({availableBooks.length})
-        </button>
-        <button
-          type="button"
-          className={`reader-tab ${activeTab === 'loans' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('loans')}
-        >
-          3. Sách đã &amp; đang mượn ({loans.length})
-        </button>
-        <button
-          type="button"
-          className={`reader-tab ${activeTab === 'online' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('online')}
-        >
-          4. Mượn sách online ({reservations.length})
-        </button>
-      </nav>
+                    <div className="reader-top3-count-row">
+                      <span>Đã mượn</span>
+                      <strong>{item.borrowedCount} cuốn</strong>
+                    </div>
 
-      {loadingData ? (
-        <p className="reader-muted">Đang tải dữ liệu...</p>
-      ) : (
-        <section className="reader-panel">
-          {activeTab === 'profile' && (
-            <div className="reader-profile-grid">
-              <div className="reader-profile-card">
-                <span className="reader-profile-label">Mã độc giả</span>
-                <span className="reader-profile-value">{readerInfo?.MaDocGia}</span>
-              </div>
-              <div className="reader-profile-card">
-                <span className="reader-profile-label">Họ tên</span>
-                <span className="reader-profile-value">{readerInfo?.HoTen || 'Chưa cập nhật'}</span>
-              </div>
-              <div className="reader-profile-card">
-                <span className="reader-profile-label">Mã SV / NV</span>
-                <span className="reader-profile-value">{readerInfo?.MaSV_NV || '-'}</span>
-              </div>
-              <div className="reader-profile-card">
-                <span className="reader-profile-label">Loại độc giả</span>
-                <span className="reader-profile-value">{readerInfo?.LoaiDocGia || '-'}</span>
-              </div>
-              <div className="reader-profile-card">
-                <span className="reader-profile-label">Email</span>
-                <span className="reader-profile-value">{readerInfo?.Email || '-'}</span>
-              </div>
-              <div className="reader-profile-card">
-                <span className="reader-profile-label">Số điện thoại</span>
-                <span className="reader-profile-value">{readerInfo?.SoDienThoai || '-'}</span>
-              </div>
-              <div className="reader-profile-card">
-                <span className="reader-profile-label">Ngày đăng ký</span>
-                <span className="reader-profile-value">{formatDate(readerInfo?.NgayDangKy)}</span>
-              </div>
+                    <div className="reader-top3-progress-track">
+                      <div
+                        className="reader-top3-progress-fill"
+                        style={{ width: `${item.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
+        </section>
 
-          {activeTab === 'books' && (
-            <div>
-              <div className="reader-toolbar">
-                <input
-                  type="text"
-                  value={bookSearch}
-                  onChange={(e) => setBookSearch(e.target.value)}
-                  placeholder="Tìm theo mã sách, tên sách, tác giả, thể loại..."
-                  className="reader-input"
-                />
+        {/* TOP 3 SÁCH ĐANG HOT THEO TỪNG THÁNG */}
+        <section className="reader-hotbooks-section" aria-label="Top 3 sách đang hot theo từng tháng">
+          <div className="reader-top3-header">
+            <div className="reader-top3-title-wrap">
+              <span className="reader-hotbooks-badge">🔥 SÁCH HOT THEO THÁNG</span>
+              <h3>Top 3 sách đang hot — {formatMonthKeyLabel(effectiveHotMonth)}</h3>
+              <p>Tự động tính theo lượt mượn thực tế trong tháng đã chọn — sách nào tăng lượt mượn nhiều hơn sẽ lên hạng ngay.</p>
+            </div>
+
+            <div className="reader-hotbooks-controls">
+              <select
+                aria-label="Chọn tháng xem sách hot"
+                value={selectedHotMonth}
+                onChange={(e) => setSelectedHotMonth(e.target.value)}
+                className="reader-select reader-hotbooks-select"
+              >
+                <option value="CURRENT">
+                  Tháng hiện tại ({formatMonthKeyLabel(availableHotMonths.currentMonthKey)})
+                </option>
+                {availableHotMonths.months.map((mk) => (
+                  <option key={mk} value={mk}>
+                    {formatMonthKeyLabel(mk)}
+                  </option>
+                ))}
+                <option value="ALL">Tất cả các tháng</option>
+              </select>
+              <button
+                type="button"
+                onClick={fetchLeaderboard}
+                className="reader-btn-outline reader-top3-refresh"
+              >
+                Làm mới
+              </button>
+            </div>
+          </div>
+
+          {topThreeHotBooks.length === 0 ? (
+            <div className="reader-top3-empty">
+              Chưa có lượt mượn sách nào trong {formatMonthKeyLabel(effectiveHotMonth).toLowerCase()}.
+            </div>
+          ) : (
+            <div className="reader-top3-grid">
+              {topThreeHotBooks.map((book) => {
+                const rankBadge =
+                  book.rank === 1 ? '🔥 Top 1 Hot' : book.rank === 2 ? '⚡ Top 2 Hot' : '✨ Top 3 Hot';
+                const canBorrowNow = Number(book.SoBanHienCo || 0) > 0;
+
+                return (
+                  <div
+                    key={book.MaSach}
+                    className={`reader-hotbook-card reader-hotbook-card--rank-${book.rank}`}
+                  >
+                    <div className="reader-top3-shine" />
+
+                    <div className="reader-top3-card-top">
+                      <span className="reader-hotbook-rank">{rankBadge}</span>
+                      <span className="reader-hotbook-code">{book.MaSach}</span>
+                    </div>
+
+                    <div className="reader-hotbook-body">
+                      <h4 className="reader-hotbook-title">{book.TenSach}</h4>
+                      <div className="reader-hotbook-sub">
+                        <span>{book.TacGia || 'Chưa rõ tác giả'}</span>
+                        {book.TheLoai && <span>• {book.TheLoai}</span>}
+                      </div>
+                    </div>
+
+                    <div className="reader-top3-count-row">
+                      <span>Lượt mượn tháng</span>
+                      <strong>{book.loanCount} lượt</strong>
+                    </div>
+
+                    <div className="reader-top3-progress-track">
+                      <div
+                        className="reader-hotbook-progress-fill"
+                        style={{ width: `${book.percent}%` }}
+                      />
+                    </div>
+
+                    <div className="reader-hotbook-footer">
+                      <span className="reader-hotbook-stock">
+                        {canBorrowNow
+                          ? `Còn ${book.SoBanHienCo} bản trên kệ`
+                          : 'Tạm hết bản rỗi'}
+                      </span>
+                      {canBorrowNow && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectBookToBorrow(book.MaSach)}
+                          className="reader-btn-primary reader-hotbook-btn"
+                        >
+                          Mượn ngay
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {hasOverdue && (
+          <div className="reader-alert reader-alert--warn">
+            Bạn đang có sách quá hạn chưa trả. Phí phạt quá hạn là <strong>1.000đ/ngày</strong> tính
+            từ ngày hạn trả gần nhất (hoặc hạn trả mới sau gia hạn). Bạn nên trả sách sớm để không bị
+            hạn chế mượn thêm sách mới.
+          </div>
+        )}
+
+        {feedback.text && (
+          <div
+            className={`reader-alert ${
+              feedback.type === 'error' ? 'reader-alert--error' : 'reader-alert--success'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
+        <nav className="reader-tabs">
+          <button
+            type="button"
+            className={`reader-tab ${activeTab === 'profile' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('profile')}
+          >
+1. Thông tin của bạn
+          </button>
+          <button
+            type="button"
+            className={`reader-tab ${activeTab === 'books' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('books')}
+          >
+2. Sách còn trống ({availableBooks.length})
+          </button>
+          <button
+            type="button"
+            className={`reader-tab ${activeTab === 'loans' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('loans')}
+          >
+3. Sách đang &amp; đã mượn ({loans.length})
+          </button>
+          <button
+            type="button"
+            className={`reader-tab ${activeTab === 'online' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('online')}
+          >
+4. Đặt mượn online ({reservations.length})
+          </button>
+          <button
+            type="button"
+            className={`reader-tab ${activeTab === 'rules' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('rules')}
+          >
+5. Hướng dẫn &amp; nội quy
+          </button>
+        </nav>
+
+        {loadingData ? (
+          <p className="reader-muted">Đang tải dữ liệu...</p>
+        ) : (
+          <section className="reader-panel">
+            {activeTab === 'profile' && (
+              <div className="reader-profile-grid">
+                <div className="reader-profile-card">
+                  <span className="reader-profile-label">Mã độc giả</span>
+                  <span className="reader-profile-value">{readerInfo?.MaDocGia}</span>
+                </div>
+                <div className="reader-profile-card">
+                  <span className="reader-profile-label">Họ tên</span>
+                  <span className="reader-profile-value">{readerInfo?.HoTen || 'Chưa cập nhật'}</span>
+                </div>
+                <div className="reader-profile-card">
+                  <span className="reader-profile-label">Mã SV / GV</span>
+                  <span className="reader-profile-value">{readerInfo?.MaSV_NV || '-'}</span>
+                </div>
+                <div className="reader-profile-card">
+                  <span className="reader-profile-label">Loại độc giả</span>
+                  <span className="reader-profile-value">{readerInfo?.LoaiDocGia || '-'}</span>
+                </div>
+                <div className="reader-profile-card">
+                  <span className="reader-profile-label">Email</span>
+                  <span className="reader-profile-value">{readerInfo?.Email || '-'}</span>
+                </div>
+                <div className="reader-profile-card">
+                  <span className="reader-profile-label">Số điện thoại</span>
+                  <span className="reader-profile-value">{readerInfo?.SoDienThoai || '-'}</span>
+                </div>
+                <div className="reader-profile-card">
+                  <span className="reader-profile-label">Ngày đăng ký</span>
+                  <span className="reader-profile-value">{formatDate(readerInfo?.NgayDangKy)}</span>
+                </div>
               </div>
-              <div className="reader-table-wrap">
-                <table className="reader-table">
-                  <thead>
-                    <tr>
-                      <th>Mã sách</th>
-                      <th>Tên sách</th>
-                      <th>Tác giả</th>
-                      <th>Thể loại</th>
-                      <th>Số bản rỗi</th>
-                      <th>Mượn online</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {availableBooks.length === 0 ? (
+            )}
+
+            {activeTab === 'books' && (
+              <div>
+                <div className="reader-toolbar">
+                  <input
+                    type="text"
+                    value={bookSearch}
+                    onChange={(e) => setBookSearch(e.target.value)}
+                    placeholder="Tìm theo mã sách, tên sách, tác giả, thể loại..."
+                    className="reader-input"
+                  />
+                </div>
+                <div className="reader-table-wrap">
+                  <table className="reader-table">
+                    <thead>
                       <tr>
-                        <td colSpan="6" className="reader-empty">Không có đầu sách đang rỗi phù hợp.</td>
+                        <th>Mã sách</th>
+                        <th>Tên sách</th>
+                        <th>Tác giả</th>
+                        <th>Thể loại</th>
+                        <th>Số bản còn</th>
+                        <th>Đặt mượn</th>
                       </tr>
-                    ) : (
-                      availableBooks.map((b) => (
-                        <tr key={b.MaSach}>
-                          <td><strong>{b.MaSach}</strong></td>
-                          <td>{b.TenSach}</td>
-                          <td>{b.TacGia || '-'}</td>
-                          <td>{b.TheLoai || '-'}</td>
-                          <td><strong>{b.SoBanHienCo}</strong></td>
-                          <td>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectBookToBorrow(b.MaSach)}
-                              className="reader-btn-primary"
-                            >
-                              Mượn online
-                            </button>
-                          </td>
+                    </thead>
+                    <tbody>
+                      {availableBooks.length === 0 ? (
+                        <tr>
+                          <td colSpan="6" className="reader-empty">Hiện chưa có sách còn trống phù hợp với từ khóa bạn tìm.</td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      ) : (
+                        availableBooks.map((b) => (
+                          <tr key={b.MaSach}>
+                            <td><strong>{b.MaSach}</strong></td>
+                            <td>{b.TenSach}</td>
+                            <td>{b.TacGia || '-'}</td>
+                            <td>{b.TheLoai || '-'}</td>
+                            <td><strong>{b.SoBanHienCo}</strong></td>
+                            <td>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectBookToBorrow(b.MaSach)}
+                                className="reader-btn-primary"
+                              >
+                                Mượn online
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {activeTab === 'loans' && (
-            <div className="reader-table-wrap">
-              <table className="reader-table">
-                <thead>
-                  <tr>
-                    <th>Mã phiếu</th>
-                    <th>Mã sách</th>
-                    <th>Tên sách</th>
-                    <th>Ngày mượn</th>
-                    <th>Hạn / Ngày trả</th>
-                    <th>Trạng thái</th>
-                    <th>Gia hạn</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loans.length === 0 ? (
-                    <tr>
-                      <td colSpan="7" className="reader-empty">Bạn chưa có phiếu mượn nào.</td>
-                    </tr>
-                  ) : (
-                    loans.map((l) => {
-                      const canExtend =
-                        l.TrangThai !== 'Đã trả' && Number(l.SoLanGiaHan || 0) < 1;
-                      return (
-                        <tr key={l.MaMuon}>
-                          <td><strong>{l.MaMuon}</strong></td>
-                          <td>{l.MaSach}</td>
-                          <td>{l.TenSach}</td>
-                          <td>{formatDate(l.NgayMuon)}</td>
-                          <td>{formatDate(l.NgayTra)}</td>
-                          <td>{l.TrangThai}</td>
-                          <td>
-                            {canExtend ? (
-                              <div className="reader-inline-actions">
-                                <select
-                                  value={extendDays[l.MaMuon] ?? 14}
-                                  onChange={(e) =>
-                                    setExtendDays((prev) => ({
-                                      ...prev,
-                                      [l.MaMuon]: Number(e.target.value),
-                                    }))
-                                  }
-                                  className="reader-select"
-                                >
-                                  <option value={7}>+7 ngày</option>
-                                  <option value={14}>+14 ngày</option>
-                                  <option value={30}>+30 ngày</option>
-                                </select>
-                                <button
-                                  type="button"
-                                  onClick={() => handleExtendLoan(l)}
-                                  className="reader-btn-primary"
-                                >
-                                  Gia hạn
-                                </button>
-                              </div>
-                            ) : (
-                              <span className="reader-muted">
-                                {l.TrangThai === 'Đã trả' ? 'Đã trả' : 'Đã gia hạn'}
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {activeTab === 'online' && (
-            <div>
-              <form onSubmit={handleCreateOnlineRequest} className="reader-borrow-form">
-                <input
-                  type="text"
-                  required
-                  value={reqBookCode}
-                  onChange={(e) => setReqBookCode(e.target.value)}
-                  placeholder="Nhập mã sách muốn mượn (VD: S0001)"
-                  className="reader-input"
-                />
-                <input
-                  type="text"
-                  value={reqNote}
-                  onChange={(e) => setReqNote(e.target.value)}
-                  placeholder="Ghi chú (VD: Chiều mai lên nhận sách)"
-                  className="reader-input"
-                />
-                <button type="submit" disabled={submittingReq} className="reader-btn-primary">
-                  {submittingReq ? 'Đang gửi...' : 'Gửi yêu cầu mượn online'}
-                </button>
-              </form>
-
+            {activeTab === 'loans' && (
               <div className="reader-table-wrap">
                 <table className="reader-table">
                   <thead>
                     <tr>
                       <th>Mã phiếu</th>
-                      <th>Sách</th>
-                      <th>Ngày đặt</th>
+                      <th>Mã sách</th>
+                      <th>Tên sách</th>
+                      <th>Ngày mượn</th>
+                      <th>Hạn / Ngày trả</th>
                       <th>Trạng thái</th>
-                      <th>Thao tác</th>
+                      <th>Trễ &amp; Phí phạt</th>
+                      <th>Gia hạn</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {reservations.length === 0 ? (
+                    {loans.length === 0 ? (
                       <tr>
-                        <td colSpan="5" className="reader-empty">Chưa có yêu cầu mượn online nào.</td>
+                        <td colSpan="8" className="reader-empty">Bạn chưa có phiếu mượn nào.</td>
                       </tr>
                     ) : (
-                      reservations.map((r) => (
-                        <tr key={r.MaDatTruoc}>
-                          <td><strong>{r.MaDatTruoc}</strong></td>
-                          <td>{r.TenSach} ({r.MaSach})</td>
-                          <td>{formatDate(r.NgayDat)}</td>
-                          <td><strong>{r.TrangThai}</strong></td>
-                          <td>
-                            {r.TrangThai === 'Sẵn sàng nhận' ? (
-                              <button
-                                type="button"
-                                onClick={() => handleConfirmPickup(r.MaDatTruoc)}
-                                className="reader-btn-primary"
-                              >
-                                Xác nhận đã nhận sách
-                              </button>
-                            ) : (
-                              <span className="reader-muted">{r.GhiChu || '-'}</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))
+                      loans.map((l) => {
+                        const canExtend =
+                          l.TrangThai !== 'Đã trả' && Number(l.SoLanGiaHan || 0) < 1;
+                        const { overdueDays, fineAmount, effectiveDueRaw } =
+                          getLoanOverdueInfo(l);
+                        const dueOrReturnDisplay =
+                          l.NgayTra || effectiveDueRaw
+                            ? formatDate(l.NgayTra || effectiveDueRaw)
+                            : '-';
+
+                        return (
+                          <tr key={l.MaMuon}>
+                            <td><strong>{l.MaMuon}</strong></td>
+                            <td>{l.MaSach}</td>
+                            <td>{l.TenSach}</td>
+                            <td>{formatDate(l.NgayMuon)}</td>
+                            <td>{dueOrReturnDisplay}</td>
+                            <td>{l.TrangThai}</td>
+                            <td>
+                              {overdueDays > 0 ? (
+                                <div>
+                                  <div style={{ color: '#dc2626', fontWeight: 700 }}>
+                                    Trễ {overdueDays} ngày
+                                  </div>
+                                  <div style={{ fontSize: 12, color: '#991b1b', fontWeight: 600 }}>
+                                    Phạt: {formatVnd(fineAmount)}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="reader-muted">-</span>
+                              )}
+                            </td>
+                            <td>
+                              {canExtend ? (
+                                <div className="reader-inline-actions">
+                                  <select
+                                    value={extendDays[l.MaMuon] ?? 14}
+                                    onChange={(e) =>
+                                      setExtendDays((prev) => ({
+                                        ...prev,
+                                        [l.MaMuon]: Number(e.target.value),
+                                      }))
+                                    }
+                                    className="reader-select"
+                                  >
+                                    <option value={7}>+7 ngày</option>
+                                    <option value={14}>+14 ngày</option>
+                                    <option value={30}>+30 ngày</option>
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleExtendLoan(l)}
+                                    className="reader-btn-primary"
+                                  >
+                                    Gia hạn
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="reader-muted">
+                                  {l.TrangThai === 'Đã trả' ? 'Đã trả' : 'Đã gia hạn'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
               </div>
-            </div>
-          )}
-        </section>
-      )}
+            )}
 
-      {chatOpen && (
-        <section className="reader-panel" ref={chatSectionRef} style={{ marginTop: 16 }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 10,
-            }}
-          >
-            <div style={{ fontWeight: 700 }}>
-              Trao đổi trực tiếp với Quản lý thư viện
-            </div>
-            <button
-              type="button"
-              onClick={() => setChatOpen(false)}
-              className="reader-btn-outline"
-              style={{ padding: '4px 10px', fontSize: 12 }}
-            >
-              Thu gọn
-            </button>
-          </div>
+            {activeTab === 'online' && (
+              <div>
+                <form onSubmit={handleCreateOnlineRequest} className="reader-borrow-form">
+                  <input
+                    type="text"
+                    required
+                    value={reqBookCode}
+                    onChange={(e) => setReqBookCode(e.target.value)}
+                    placeholder="Nhập mã sách muốn mượn (VD: S0001)"
+                    className="reader-input"
+                  />
+                  <input
+                    type="text"
+                    value={reqNote}
+                    onChange={(e) => setReqNote(e.target.value)}
+                    placeholder="Ghi chú (VD: Chiều mai mình lên nhận sách)"
+                    className="reader-input"
+                  />
+                  <button type="submit" disabled={submittingReq} className="reader-btn-primary">
+                    {submittingReq ? 'Đang gửi...' : 'Gửi yêu cầu mượn online'}
+                  </button>
+                </form>
 
-          <div
-            ref={chatBoxRef}
-            style={{
-              maxHeight: 240,
-              overflowY: 'auto',
-              border: '1px solid #e2e8f0',
-              borderRadius: 10,
-              padding: 10,
-              marginBottom: 10,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-              background: '#f8fafc',
-            }}
-          >
-            {messages.length === 0 ? (
-              <div className="reader-muted">
-                Chưa có tin nhắn nào. Bạn có thể gửi tin nhắn cho quản lý bên dưới.
-              </div>
-            ) : (
-              messages.map((m) =>
-                m.NguoiGui === 'SYSTEM' ? (
-                  <div
-                    key={m.Id}
-                    style={{
-                      alignSelf: 'center',
-                      background: '#ecfdf5',
-                      color: '#065f46',
-                      border: '1px solid #a7f3d0',
-                      padding: '6px 12px',
-                      borderRadius: 999,
-                      fontSize: 12,
-                      textAlign: 'center',
-                      maxWidth: '92%',
-                    }}
-                  >
-                    <span>{m.NoiDung}</span>
-                    <span style={{ marginLeft: 8, fontSize: 11, opacity: 0.8 }}>
-                      ({formatDateTime(m.NgayGui)})
-                    </span>
+                {selectedBook ? (
+                  <div className="reader-selected-book-card" aria-live="polite">
+                    <div className="reader-selected-book-head">
+                      <div>
+                        <span className="reader-selected-book-badge">
+                          Sách đang chọn • {selectedBook.MaSach}
+                        </span>
+                        <h3>{selectedBook.TenSach || 'Chưa có tên sách'}</h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setReqBookCode('')}
+                        className="reader-btn-outline"
+                        style={{ padding: '6px 11px', fontSize: 12 }}
+                      >
+                        Bỏ chọn
+                      </button>
+                    </div>
+
+                    <div className="reader-selected-book-meta">
+                      <div>
+                        <span>Tác giả</span>
+                        <strong>{selectedBook.TacGia || '-'}</strong>
+                      </div>
+                      <div>
+                        <span>Thể loại</span>
+                        <strong>{selectedBook.TheLoai || '-'}</strong>
+                      </div>
+                      <div>
+                        <span>Số bản còn</span>
+                        <strong>{selectedBook.SoBanHienCo ?? 0}</strong>
+                      </div>
+                      {(selectedBook.NhaXuatBan || selectedBook.NXB) && (
+                        <div>
+                          <span>Nhà xuất bản</span>
+                          <strong>{selectedBook.NhaXuatBan || selectedBook.NXB}</strong>
+                        </div>
+                      )}
+                      {(selectedBook.NamXuatBan || selectedBook.NamXB) && (
+                        <div>
+                          <span>Năm xuất bản</span>
+                          <strong>{selectedBook.NamXuatBan || selectedBook.NamXB}</strong>
+                        </div>
+                      )}
+                      {(selectedBook.ViTri || selectedBook.KeSach) && (
+                        <div>
+                          <span>Vị trí kệ</span>
+                          <strong>{selectedBook.ViTri || selectedBook.KeSach}</strong>
+                        </div>
+                      )}
+                    </div>
+
+                    {(selectedBook.MoTa || selectedBook.TomTat || selectedBook.GhiChu) && (
+                      <p className="reader-selected-book-desc">
+                        {selectedBook.MoTa || selectedBook.TomTat || selectedBook.GhiChu}
+                      </p>
+                    )}
                   </div>
                 ) : (
-                  <div
-                    key={m.Id}
-                    style={{
-                      alignSelf: m.NguoiGui === 'READER' ? 'flex-end' : 'flex-start',
-                      background: m.NguoiGui === 'READER' ? '#085750' : '#ffffff',
-                      color: m.NguoiGui === 'READER' ? '#ffffff' : '#0f172a',
-                      border: m.NguoiGui === 'READER' ? 'none' : '1px solid #cbd5e1',
-                      padding: '8px 12px',
-                      borderRadius: 10,
-                      fontSize: 13.5,
-                      maxWidth: '82%',
-                    }}
-                  >
-                    <div>
-                      <strong>{m.NguoiGui === 'READER' ? 'Bạn' : 'Quản lý'}:</strong>{' '}
-                      {m.NoiDung}
+                  String(reqBookCode || '').trim() !== '' && (
+                    <div className="reader-selected-book-hint">
+                      Không tìm thấy thông tin chi tiết cho mã sách{' '}
+                      <strong>{String(reqBookCode).trim().toUpperCase()}</strong> trong danh mục hiện có;
+                      bạn vẫn có thể kiểm tra mã và gửi yêu cầu.
                     </div>
+                  )
+                )}
+
+                <div className="reader-table-wrap">
+                  <table className="reader-table">
+                    <thead>
+                      <tr>
+                        <th>Mã phiếu</th>
+                        <th>Sách</th>
+                        <th>Ngày đặt</th>
+                        <th>Trạng thái</th>
+                        <th>Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {reservations.length === 0 ? (
+                        <tr>
+                          <td colSpan="5" className="reader-empty">Bạn chưa gửi yêu cầu mượn online nào.</td>
+                        </tr>
+                      ) : (
+                        reservations.map((r) => (
+                          <tr key={r.MaDatTruoc}>
+                            <td><strong>{r.MaDatTruoc}</strong></td>
+                            <td>{r.TenSach} ({r.MaSach})</td>
+                            <td>{formatDate(r.NgayDat)}</td>
+                            <td><strong>{r.TrangThai}</strong></td>
+                            <td>
+                              {r.TrangThai === 'Sẵn sàng nhận' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleConfirmPickup(r.MaDatTruoc)}
+                                  className="reader-btn-primary"
+                                >
+                                  Xác nhận đã nhận sách
+                                </button>
+                              ) : (
+                                <span className="reader-muted">{r.GhiChu || '-'}</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'rules' && (
+              <div style={{ display: 'grid', gap: 14 }}>
+                <div
+                  style={{
+                    border: '1px solid #e2e8f0',
+                    borderRadius: 10,
+                    padding: 16,
+                    background: '#f8fafc',
+                  }}
+                >
+                  <h3 style={{ margin: '0 0 8px', fontSize: 16, color: '#085750' }}>
+1. Cách mượn sách &amp; gia hạn cho bạn đọc
+                  </h3>
+                  <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7, color: '#1e293b' }}>
+                    <li>
+                      <strong>Tìm sách &amp; đặt mượn online:</strong> Xem các cuốn còn trống ở tab{' '}
+                      <em>2. Sách còn trống</em> rồi bấm <strong>Mượn online</strong> (hoặc nhập mã
+                      sách trực tiếp ở tab <em>4. Đặt mượn online</em>). Khi thủ thư báo{' '}
+                      <strong>Sẵn sàng nhận</strong>, bạn đến lấy sách và bấm{' '}
+                      <strong>Xác nhận đã nhận sách</strong>.
+                    </li>
+                    <li>
+                      <strong>Gia hạn thêm thời gian đọc:</strong> Với phiếu đang mượn và chưa từng gia
+                      hạn, bạn có thể chọn thêm 7, 14 hoặc 30 ngày ngay ở tab{' '}
+                      <em>3. Sách đang &amp; đã mượn</em>.
+                    </li>
+                    <li>
+                      <strong>Lưu ý khi có sách quá hạn:</strong> Nếu đang có sách quá hạn chưa trả,
+                      hệ thống sẽ nhắc nhở và có thể tạm dừng cho bạn mượn mới cho đến khi trả xong.
+                    </li>
+                  </ul>
+                </div>
+
+                <div
+                  style={{
+                    border: '1px solid #fecaca',
+                    borderRadius: 10,
+                    padding: 16,
+                    background: '#fffafa',
+                  }}
+                >
+                  <h3 style={{ margin: '0 0 8px', fontSize: 16, color: '#991b1b' }}>
+2. Phí phạt khi trả sách trễ hạn
+                  </h3>
+                  <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7, color: '#1e293b' }}>
+                    <li>
+                      <strong>Mức phạt:</strong> <strong>1.000đ / ngày</strong> trễ hạn cho mỗi phiếu/bản
+                      sách.
+                    </li>
+                    <li>
+                      <strong>Tính từ ngày nào:</strong> Tính kể từ ngày hạn trả của bạn (nếu đã gia
+                      hạn thì tính từ ngày hạn trả mới sau gia hạn; nếu chưa gia hạn thì tính từ hạn trả
+                      ban đầu).
+                    </li>
+                    <li>
+                      <strong>Kiểm tra nhanh:</strong> Số ngày trễ và tiền phạt tạm tính luôn hiển thị ở
+                      tab <em>3. Sách đang &amp; đã mượn</em> để bạn dễ theo dõi.
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {chatOpen && (
+          <section className="reader-panel" ref={chatSectionRef} style={{ marginTop: 16 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 10,
+              }}
+            >
+              <div style={{ fontWeight: 700 }}>
+                Trao đổi trực tiếp với Quản lý thư viện
+              </div>
+              <button
+                type="button"
+                onClick={() => setChatOpen(false)}
+                className="reader-btn-outline"
+                style={{ padding: '4px 10px', fontSize: 12 }}
+              >
+                Thu gọn
+              </button>
+            </div>
+
+            <div
+              ref={chatBoxRef}
+              style={{
+                maxHeight: 240,
+                overflowY: 'auto',
+                border: '1px solid #e2e8f0',
+                borderRadius: 10,
+                padding: 10,
+                marginBottom: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                background: '#f8fafc',
+              }}
+            >
+              {messages.length === 0 ? (
+                <div className="reader-muted">
+                  Chưa có tin nhắn nào. Bạn có thể gửi tin nhắn cho quản lý bên dưới.
+                </div>
+              ) : (
+                messages.map((m) =>
+                  m.NguoiGui === 'SYSTEM' ? (
                     <div
+                      key={m.Id}
                       style={{
-                        fontSize: 11,
-                        opacity: 0.78,
-                        marginTop: 3,
-                        textAlign: m.NguoiGui === 'READER' ? 'right' : 'left',
+                        alignSelf: 'center',
+                        background: '#ecfdf5',
+                        color: '#065f46',
+                        border: '1px solid #a7f3d0',
+                        padding: '6px 12px',
+                        borderRadius: 999,
+                        fontSize: 12,
+                        textAlign: 'center',
+                        maxWidth: '92%',
                       }}
                     >
-                      {formatDateTime(m.NgayGui)}
+                      <span>{m.NoiDung}</span>
+                      <span style={{ marginLeft: 8, fontSize: 11, opacity: 0.8 }}>
+                        ({formatDateTime(m.NgayGui)})
+                      </span>
                     </div>
-                  </div>
+                  ) : (
+                    <div
+                      key={m.Id}
+                      style={{
+                        alignSelf: m.NguoiGui === 'READER' ? 'flex-end' : 'flex-start',
+                        background: m.NguoiGui === 'READER' ? '#085750' : '#ffffff',
+                        color: m.NguoiGui === 'READER' ? '#ffffff' : '#0f172a',
+                        border: m.NguoiGui === 'READER' ? 'none' : '1px solid #cbd5e1',
+                        padding: '8px 12px',
+                        borderRadius: 10,
+                        fontSize: 13.5,
+                        maxWidth: '82%',
+                      }}
+                    >
+                      <div>
+                        <strong>{m.NguoiGui === 'READER' ? 'Bạn' : 'Quản lý'}:</strong>{' '}
+                        {m.NoiDung}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          opacity: 0.78,
+                          marginTop: 3,
+                          textAlign: m.NguoiGui === 'READER' ? 'right' : 'left',
+                        }}
+                      >
+                        {formatDateTime(m.NgayGui)}
+                      </div>
+                    </div>
+                  )
                 )
-              )
-            )}
-          </div>
+              )}
+            </div>
 
-          <form onSubmit={handleSendChat} style={{ display: 'flex', gap: 8 }}>
-            <input
-              ref={chatInputRef}
-              type="text"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder="Nhập tin nhắn gửi tới quản lý..."
-              className="reader-input"
-              style={{ flex: 1 }}
-            />
-            <button type="submit" disabled={sendingChat} className="reader-btn-primary">
-              {sendingChat ? 'Đang gửi...' : 'Gửi tin nhắn'}
-            </button>
-          </form>
-        </section>
-      )}
+            <form onSubmit={handleSendChat} style={{ display: 'flex', gap: 8 }}>
+              <input
+                ref={chatInputRef}
+                type="text"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder="Nhập tin nhắn gửi tới quản lý..."
+                className="reader-input"
+                style={{ flex: 1 }}
+              />
+              <button type="submit" disabled={sendingChat} className="reader-btn-primary">
+                {sendingChat ? 'Đang gửi...' : 'Gửi tin nhắn'}
+              </button>
+            </form>
+          </section>
+        )}
+      </div>
 
       {/* Chatbot hỗ trợ độc giả */}
       {botOpen && (

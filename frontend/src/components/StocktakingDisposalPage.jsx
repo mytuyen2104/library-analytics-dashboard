@@ -386,7 +386,7 @@ export default function StocktakingDisposalPage() {
     <div className="stock-page">
       <div className="stock-header">
         <div>
-          <h2 className="stock-title">Kiểm kê &amp; Thanh lý theo thể loại</h2>
+          <h2 className="stock-title">Kiểm kê số sách thực tế so với hệ thống</h2>
           <p className="stock-subtitle">
             Đối chiếu số sách thực tế trên thư viện và số sách trên hệ thống, gom nhóm theo kỳ, tải báo cáo và quản lý lịch sử.
           </p>
@@ -470,7 +470,7 @@ export default function StocktakingDisposalPage() {
             </table>
           </div>
 
-          <h3 className="stock-section-title">Lịch sử kỳ kiểm kê &amp; thanh lý đã lưu</h3>
+          <h3 className="stock-section-title">Lịch sử kỳ kiểm kê</h3>
 
           <div className="stock-card stock-history-toolbar">
             <select
@@ -530,7 +530,7 @@ export default function StocktakingDisposalPage() {
               <tbody>
                 {visibleGroups.length === 0 ? (
                   <tr>
-                    <td colSpan="7">Chưa có kỳ kiểm kê / thanh lý nào được lưu.</td>
+                    <td colSpan="7">Chưa có kỳ kiểm kê nào được lưu.</td>
                   </tr>
                 ) : (
                   visibleGroups.map((grp) => {
