@@ -63,7 +63,7 @@ header {
 }
 
 /* Hero Full màn hình lúc đầu, mờ dần khi lướt xuống */
-.about-hero-fullscreen {
+/* .about-hero-fullscreen {
   position: relative;
   min-height: 100vh;
   width: 100%;
@@ -71,6 +71,19 @@ header {
   align-items: center;
   justify-content: center;
   padding: 104px 4% 48px;
+  box-sizing: border-box;
+  overflow: hidden;
+} */
+ .about-hero-fullscreen {
+  position: relative;
+  width: 100%;
+  min-height: calc(100vh - 65px);
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 40px 3% 80px;
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -102,19 +115,33 @@ header {
     rgba(234, 247, 246, 0.96) 100%
   );
 }
-
+/* 
 .hero-fullscreen-inner {
   position: relative;
   z-index: 2;
   width: 56vw;
+    width: 100%;
+
   max-width: 960px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   transition: opacity 0.08s linear, transform 0.12s linear;
-}
+} */
+.hero-fullscreen-inner {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: none;
 
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+
+  transition: opacity 0.08s linear, transform 0.12s linear;
+}
 .hero-glass-box {
   width: 100%;
   background: rgba(255, 255, 255, 0.88);
@@ -136,6 +163,10 @@ header {
 }
 
 .hero-glass-main {
+
+height: 260px;
+
+
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -145,19 +176,21 @@ header {
 .hero-glass-box--split .hero-title {
   font-size: clamp(22px, 2vw, 31px);
   line-height: 1.24;
-  margin-bottom: 10px;
+  margin-bottom: 0px;
+  margin-left: 20px;
 }
 
 .hero-glass-box--split .hero-subtitle {
-  margin: 0 0 18px;
-  font-size: 13.5px;
+  margin: 0 20px 20px 20px;
+  font-size: 16.5px;
   line-height: 1.62;
   max-width: 100%;
 }
 
 .hero-glass-box--split .hero-buttons {
   justify-content: flex-start;
-  gap: 10px;
+  gap: 30px;
+  margin-left: 20px;
 }
 
 .hero-glass-side {
@@ -168,13 +201,14 @@ header {
 }
 
 .hero-side-item {
-  padding: 11px 13px;
+  padding: 11px 18px;
   border-radius: 15px;
   background: rgba(234, 247, 246, 0.86);
   border: 1px solid #cce6e2;
   display: flex;
   flex-direction: column;
   justify-content: center;
+  margin-right: 20px;
   gap: 3px;
   transition: transform 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
 }
@@ -186,13 +220,13 @@ header {
 }
 
 .hero-side-item strong {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
   color: #136f68;
 }
 
 .hero-side-item span {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.42;
   color: #425c59;
 }
@@ -240,12 +274,12 @@ header {
 .btn-3d-primary {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   padding: 11px 18px;
   background: linear-gradient(135deg, #16877F 0%, #116D66 100%);
   color: #ffffff;
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: 15.5px;
   border-radius: 13px;
   text-decoration: none;
   box-shadow: 0 10px 25px -5px rgba(22, 135, 127, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3);
@@ -265,11 +299,13 @@ header {
   backdrop-filter: blur(10px);
   color: #16877F;
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: 15.5px;
   border-radius: 13px;
   border: 1px solid #B8DDD8;
   text-decoration: none;
   transition: all 0.25s ease;
+ justify-content: center;
+    width: 250px;
 }
 
 .btn-3d-secondary--glass {
@@ -282,6 +318,8 @@ header {
   background: #EAF7F6;
   color: #116D66;
   border-color: #16877F;
+  font-weight: 600;
+   justify-content: center;
 }
 
 .scroll-hint {
