@@ -1,7 +1,50 @@
 const express = require('express');
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const nodemailer = require('nodemailer');
 const router = express.Router();
 const { sql, getPool } = require('../config/db');
 const { generateNextId, syncOverdueLoans } = require('../utils/helpers');
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function isValidEmail(email) {
+  return Boolean(email && EMAIL_REGEX.test(String(email).trim()));
+}
+
+function createMailTransporter() {
+  const mailUser = String(process.env.MAIL_USER || process.env.SMTP_USER || '').trim();
+  const mailPass = String(process.env.MAIL_PASS || process.env.SMTP_PASS || '').trim();
+  if (!mailUser || !mailPass) return null;
+
+  const host = String(process.env.SMTP_HOST || process.env.MAIL_HOST || '').trim();
+  if (host) {
+    const port = Number(process.env.SMTP_PORT || process.env.MAIL_PORT || 587);
+    return nodemailer.createTransport({
+      host,
+      port,
+      secure: port === 465,
+      auth: { user: mailUser, pass: mailPass },
+    });
+  }
+
+  return nodemailer.createTransport({
+    service: 'gmail',
+    auth: { user: mailUser, pass: mailPass },
+  });
+}
+
+const mailTransporter = createMailTransporter();
+
+function generateTempPassword6() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = crypto.randomBytes(6);
+  let result = '';
+  for (let i = 0; i < 6; i += 1) {
+    result += chars[bytes[i] % chars.length];
+  }
+  return result;
+}
 
 async function ensureMessagingTables(pool) {
   await pool.request().query(`
@@ -56,43 +99,76 @@ async function appendSystemChatLog(poolOrTx, { maDocGia, maSach = null, tenSach 
     `);
 }
 
-// Đăng nhập độc giả bằng Mã SV / Mã GV + Mã độc giả
+// Đăng nhập độc giả bằng Mã SV / Mã GV / Mã độc giả / Email + mật khẩu (hoặc mã DG...)
 router.post('/login', async (req, res) => {
   try {
-    const maSvGv = String(
-      req.body?.maSvGv ?? req.body?.maSV_NV ?? req.body?.MaSV_NV ?? ''
-    )
-      .trim()
-      .toLowerCase();
+    const rawIdentifier = String(
+      req.body?.maSvGv ??
+        req.body?.maSV_NV ??
+        req.body?.MaSV_NV ??
+        req.body?.username ??
+        req.body?.email ??
+        ''
+    ).trim();
+    const maSvGv = rawIdentifier.toLowerCase();
     const maDocGia = String(
       req.body?.maDocGia ?? req.body?.MaDocGia ?? ''
     )
       .trim()
       .toUpperCase();
+    const matKhauNhap = String(
+      req.body?.password ?? req.body?.matKhau ?? req.body?.MatKhau ?? ''
+    ).trim();
 
-    if (!maSvGv || !maDocGia) {
+    if (!maSvGv && !maDocGia) {
       return res.status(400).json({
         message: 'Vui lòng nhập đầy đủ Mã SV / Mã GV và Mã độc giả.',
       });
     }
 
     const pool = await getPool();
-    const result = await pool.request()
-      .input('maSvGv', sql.VarChar(50), maSvGv)
-      .input('maDocGia', sql.VarChar(20), maDocGia)
-      .query(`
-        SELECT TOP 1
-          MaDocGia,
-          HoTen,
-          MaSV_NV,
-          Email,
-          SoDienThoai,
-          LoaiDocGia,
-          CONVERT(varchar(10), NgayDangKy, 23) AS NgayDangKy
-        FROM dbo.DocGia
-        WHERE LOWER(LTRIM(RTRIM(ISNULL(MaSV_NV, '')))) = @maSvGv
-          AND UPPER(LTRIM(RTRIM(MaDocGia))) = @maDocGia
-      `);
+    let result;
+
+    if (maDocGia && maSvGv && maDocGia !== maSvGv.toUpperCase()) {
+      result = await pool.request()
+        .input('maSvGv', sql.VarChar(50), maSvGv)
+        .input('maDocGia', sql.VarChar(20), maDocGia)
+        .query(`
+          SELECT TOP 10
+            MaDocGia,
+            HoTen,
+            MaSV_NV,
+            Email,
+            SoDienThoai,
+            LoaiDocGia,
+            MatKhau,
+            CONVERT(varchar(10), NgayDangKy, 23) AS NgayDangKy
+          FROM dbo.DocGia
+          WHERE LOWER(LTRIM(RTRIM(ISNULL(MaSV_NV, '')))) = @maSvGv
+            AND UPPER(LTRIM(RTRIM(MaDocGia))) = @maDocGia
+        `);
+    } else {
+      const idUpper = (maDocGia || maSvGv).toUpperCase();
+      const idLower = (maSvGv || maDocGia).toLowerCase();
+      result = await pool.request()
+        .input('idUpper', sql.VarChar(50), idUpper)
+        .input('idLower', sql.NVarChar(200), idLower)
+        .query(`
+          SELECT TOP 10
+            MaDocGia,
+            HoTen,
+            MaSV_NV,
+            Email,
+            SoDienThoai,
+            LoaiDocGia,
+            MatKhau,
+            CONVERT(varchar(10), NgayDangKy, 23) AS NgayDangKy
+          FROM dbo.DocGia
+          WHERE UPPER(LTRIM(RTRIM(MaDocGia))) = @idUpper
+             OR LOWER(LTRIM(RTRIM(ISNULL(MaSV_NV, '')))) = @idLower
+             OR LOWER(LTRIM(RTRIM(ISNULL(Email, '')))) = @idLower
+        `);
+    }
 
     if (!result.recordset.length) {
       return res.status(401).json({
@@ -100,10 +176,220 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    res.json({ reader: result.recordset[0] });
+    let matchedRow = null;
+    for (const row of result.recordset) {
+      if (row.MatKhau) {
+        if (matKhauNhap && (await bcrypt.compare(matKhauNhap, String(row.MatKhau)))) {
+          matchedRow = row;
+          break;
+        }
+      } else if (
+        !matKhauNhap ||
+        matKhauNhap.toUpperCase() === String(row.MaDocGia || '').trim().toUpperCase()
+      ) {
+        matchedRow = row;
+        break;
+      }
+    }
+
+    if (!matchedRow) {
+      const hasAnyPassword = result.recordset.some((r) => Boolean(r.MatKhau));
+      return res.status(401).json({
+        message:
+          hasAnyPassword && !matKhauNhap
+            ? 'Tài khoản này đã thiết lập mật khẩu riêng. Vui lòng nhập mật khẩu.'
+            : 'Mật khẩu không chính xác.',
+      });
+    }
+
+    const { MatKhau, ...safeReader } = matchedRow;
+    res.json({ reader: safeReader });
   } catch (err) {
     console.error('POST /api/reader-portal/login error:', err);
     res.status(500).json({ message: `Lỗi đăng nhập độc giả: ${err.message}` });
+  }
+});
+
+// Quên mật khẩu: sinh mật khẩu tạm 6 ký tự chữ/số, lưu hash vào MatKhau và gửi qua email
+router.post('/forgot-password', async (req, res) => {
+  try {
+    const identifier = String(
+      req.body?.maDocGia ?? req.body?.MaDocGia ?? req.body?.email ?? req.body?.maSvGv ?? ''
+    ).trim();
+
+    if (!identifier) {
+      return res.status(400).json({
+        message: 'Vui lòng nhập Mã độc giả, Mã SV/GV hoặc Email đã đăng ký.',
+      });
+    }
+
+    const pool = await getPool();
+    const foundRes = await pool.request()
+      .input('idUpper', sql.VarChar(50), identifier.toUpperCase())
+      .input('idLower', sql.NVarChar(200), identifier.toLowerCase())
+      .query(`
+        SELECT TOP 1 MaDocGia, HoTen, MaSV_NV, Email
+        FROM dbo.DocGia
+        WHERE UPPER(LTRIM(RTRIM(MaDocGia))) = @idUpper
+           OR LOWER(LTRIM(RTRIM(ISNULL(Email, '')))) = @idLower
+           OR LOWER(LTRIM(RTRIM(ISNULL(MaSV_NV, '')))) = @idLower
+      `);
+
+    const reader = foundRes.recordset?.[0];
+    if (!reader) {
+      return res.status(404).json({
+        message: 'Không tìm thấy tài khoản độc giả phù hợp.',
+      });
+    }
+
+    const targetEmail = String(reader.Email || '').trim();
+    if (!isValidEmail(targetEmail)) {
+      return res.status(400).json({
+        message: 'Tài khoản độc giả chưa có địa chỉ email hợp lệ để nhận mật khẩu khôi phục.',
+      });
+    }
+
+    const transporter = mailTransporter || createMailTransporter();
+    if (!transporter) {
+      return res.status(500).json({
+        message: 'Hệ thống chưa cấu hình MAIL_USER / MAIL_PASS trong file .env để gửi email.',
+      });
+    }
+
+    const tempPassword = generateTempPassword6();
+    const hashedTempPassword = await bcrypt.hash(tempPassword, 8);
+
+    await pool.request()
+      .input('maDocGia', sql.VarChar(20), reader.MaDocGia)
+      .input('matKhau', sql.NVarChar(255), hashedTempPassword)
+      .query(`
+        UPDATE dbo.DocGia
+        SET MatKhau = @matKhau
+        WHERE MaDocGia = @maDocGia
+      `);
+
+    const senderEmail = String(process.env.MAIL_USER || process.env.SMTP_USER || '').trim();
+    const fromAddress =
+      process.env.MAIL_FROM || `"Trung Tâm Thông Tin - Thư Viện UTH" <${senderEmail}>`;
+
+    await transporter.sendMail({
+      from: fromAddress,
+      to: targetEmail,
+      subject: `[Thư viện UTH] Khôi phục mật khẩu cổng độc giả - Mã thẻ: ${reader.MaDocGia}`,
+      text: [
+        `Xin chào ${reader.HoTen || reader.MaDocGia} (${reader.MaDocGia}),`,
+        '',
+        `Mật khẩu tạm thời của bạn là: ${tempPassword}`,
+        'Vui lòng đăng nhập vào trang độc giả bằng mật khẩu này và vào mục "1. Thông tin của bạn" -> "Đổi mật khẩu" để đặt lại mật khẩu riêng của bạn.',
+      ].join('\n'),
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+          <div style="background: #085750; color: #ffffff; padding: 20px 24px;">
+            <h2 style="margin: 0; font-size: 18px;">TRUNG TÂM THÔNG TIN - THƯ VIỆN UTH</h2>
+            <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Khôi phục mật khẩu đăng nhập cổng độc giả</p>
+          </div>
+          <div style="padding: 24px; color: #1e293b; line-height: 1.6;">
+            <p>Xin chào <strong>${reader.HoTen || 'Quý độc giả'}</strong> (Mã thẻ: <strong>${reader.MaDocGia}</strong>),</p>
+            <p>Hệ thống vừa cấp mật khẩu tạm thời gồm 6 ký tự cho tài khoản của bạn:</p>
+            <div style="margin: 16px 0; padding: 14px; background: #EAF7F6; border: 1px solid #99f6e4; border-radius: 8px; text-align: center;">
+              <div style="font-size: 12px; color: #0f766e; margin-bottom: 4px;">MẬT KHẨU TẠM THỜI</div>
+              <div style="font-size: 24px; font-weight: 700; letter-spacing: 4px; color: #085750;">${tempPassword}</div>
+            </div>
+            <p style="margin: 0; font-size: 13.5px; color: #334155;">
+              Vui lòng đăng nhập vào trang độc giả bằng mật khẩu này, sau đó vào tab <strong>1. Thông tin của bạn</strong> &rarr; <strong>Đổi mật khẩu</strong> để đặt lại mật khẩu mới.
+            </p>
+          </div>
+          <div style="background: #f1f5f9; padding: 12px 24px; text-align: center; font-size: 12px; color: #64748b;">
+            Email này được gửi tự động từ Hệ thống Quản lý Thư viện UTH - Nhóm 4.
+          </div>
+        </div>
+      `,
+    });
+
+    console.log(`✅ Đã gửi mật khẩu khôi phục tới ${targetEmail}`);
+    res.json({
+      ok: true,
+      message: 'Đã gửi mật khẩu tạm 6 ký tự về email của bạn. Vui lòng kiểm tra hộp thư để đăng nhập và đổi mật khẩu.',
+    });
+  } catch (err) {
+    console.error('POST /api/reader-portal/forgot-password error:', err);
+    res.status(500).json({ message: `Lỗi gửi mật khẩu khôi phục: ${err.message}` });
+  }
+});
+
+// Đổi mật khẩu độc giả (không ảnh hưởng tài khoản chưa từng đổi mật khẩu)
+router.put('/change-password', async (req, res) => {
+  try {
+    const maDocGia = String(req.body?.maDocGia ?? req.body?.MaDocGia ?? '')
+      .trim()
+      .toUpperCase();
+    const currentSecret = String(
+      req.body?.currentPassword ?? req.body?.matKhauCu ?? ''
+    ).trim();
+    const newPassword = String(
+      req.body?.newPassword ?? req.body?.matKhauMoi ?? ''
+    ).trim();
+
+    if (!maDocGia || !currentSecret || !newPassword) {
+      return res.status(400).json({
+        message: 'Vui lòng nhập đầy đủ mã độc giả, mật khẩu/mã hiện tại và mật khẩu mới.',
+      });
+    }
+
+    if (newPassword.length < 6) {
+      return res.status(400).json({
+        message: 'Mật khẩu mới phải có ít nhất 6 ký tự.',
+      });
+    }
+
+    const pool = await getPool();
+    const foundRes = await pool.request()
+      .input('maDocGia', sql.VarChar(20), maDocGia)
+      .query(`
+        SELECT TOP 1 MaDocGia, MaSV_NV, MatKhau
+        FROM dbo.DocGia
+        WHERE UPPER(LTRIM(RTRIM(MaDocGia))) = @maDocGia
+      `);
+
+    const reader = foundRes.recordset?.[0];
+    if (!reader) {
+      return res.status(404).json({ message: 'Không tìm thấy độc giả.' });
+    }
+
+    let isValidCurrent = false;
+    if (reader.MatKhau) {
+      isValidCurrent = await bcrypt.compare(currentSecret, String(reader.MatKhau));
+    } else {
+      const cleanCurrent = currentSecret.toLowerCase();
+      isValidCurrent =
+        cleanCurrent === String(reader.MaSV_NV || '').trim().toLowerCase() ||
+        cleanCurrent === String(reader.MaDocGia || '').trim().toLowerCase();
+    }
+
+    if (!isValidCurrent) {
+      return res.status(401).json({
+        message: 'Mật khẩu hoặc mã hiện tại không chính xác.',
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    await pool.request()
+      .input('maDocGia', sql.VarChar(20), maDocGia)
+      .input('matKhau', sql.NVarChar(255), hashedPassword)
+      .query(`
+        UPDATE dbo.DocGia
+        SET MatKhau = @matKhau
+        WHERE UPPER(LTRIM(RTRIM(MaDocGia))) = @maDocGia
+      `);
+
+    res.json({
+      ok: true,
+      message: 'Đổi mật khẩu thành công!',
+    });
+  } catch (err) {
+    console.error('PUT /api/reader-portal/change-password error:', err);
+    res.status(500).json({ message: `Lỗi đổi mật khẩu: ${err.message}` });
   }
 });
 

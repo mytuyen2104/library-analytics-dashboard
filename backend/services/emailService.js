@@ -669,6 +669,52 @@ async function sendReservationNotificationEmail({
   await mailTransporter.sendMail(mailOptions);
   console.log(`✅ Đã gửi email đặt trước (${MaDatTruoc} - ${TrangThai}) tới ${Email.trim()}`);
 }
+
+// 8. Email gửi mật khẩu tạm 6 ký tự khi độc giả bấm Quên mật khẩu
+async function sendForgotPasswordEmail({ Email, MaDocGia, HoTen, tempPassword }) {
+  if (!mailTransporter) {
+    throw new Error('Hệ thống chưa cấu hình MAIL_USER / MAIL_PASS trong file .env!');
+  }
+  if (!Email || !isValidEmail(Email)) {
+    throw new Error(`Địa chỉ email độc giả không hợp lệ hoặc trống (${Email || 'không có'})`);
+  }
+
+  const mailOptions = {
+    from: `"Trung Tâm Thông Tin - Thư Viện UTH" <${process.env.MAIL_USER}>`,
+    to: Email.trim(),
+    subject: `[Thư viện UTH] Khôi phục mật khẩu cổng độc giả - Mã thẻ: ${MaDocGia}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <div style="background: #085750; color: #ffffff; padding: 20px 24px;">
+          <h2 style="margin: 0; font-size: 18px;">TRUNG TÂM THÔNG TIN - THƯ VIỆN UTH</h2>
+          <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Khôi phục mật khẩu đăng nhập cổng độc giả</p>
+        </div>
+
+        <div style="padding: 24px; color: #1e293b; line-height: 1.6;">
+          <p>Xin chào <strong>${HoTen || 'Quý độc giả'}</strong> (Mã thẻ: <strong>${MaDocGia}</strong>),</p>
+          <p>Hệ thống vừa cấp mật khẩu tạm thời gồm 6 ký tự cho tài khoản của bạn:</p>
+
+          <div style="margin: 16px 0; padding: 14px; background: #EAF7F6; border: 1px solid #99f6e4; border-radius: 8px; text-align: center;">
+            <div style="font-size: 12px; color: #0f766e; margin-bottom: 4px;">MẬT KHẨU TẠM THỜI</div>
+            <div style="font-size: 24px; font-weight: 700; letter-spacing: 4px; color: #085750;">${tempPassword}</div>
+          </div>
+
+          <p style="margin: 0; font-size: 13.5px; color: #334155;">
+            Vui lòng đăng nhập vào trang độc giả bằng mật khẩu này, sau đó vào tab <strong>1. Thông tin của bạn</strong> &rarr; <strong>Đổi mật khẩu</strong> để đặt lại mật khẩu mới.
+          </p>
+        </div>
+
+        <div style="background: #f1f5f9; padding: 12px 24px; text-align: center; font-size: 12px; color: #64748b;">
+          Email này được gửi tự động từ Hệ thống Quản lý Thư viện UTH - Nhóm 4.
+        </div>
+      </div>
+    `,
+  };
+
+  await mailTransporter.sendMail(mailOptions);
+  console.log(`✅ Đã gửi mật khẩu khôi phục tới ${Email.trim()}`);
+}
+
 module.exports = {
   isValidEmail,
   sendReaderWelcomeEmail,
@@ -678,4 +724,5 @@ module.exports = {
   sendExtensionReceiptEmail,
   sendOverdueReminderEmail,
   sendReservationNotificationEmail,
+  sendForgotPasswordEmail,
 };
