@@ -11,13 +11,13 @@
 
 Dự án **UTH Library Analytics Dashboard** được xây dựng nhằm số hóa nghiệp vụ quản trị thư viện và cổng tra cứu/đặt sách cho độc giả kết hợp phân tích dữ liệu trực quan cho **Trung tâm Thông tin – Thư viện UTH**.
 
-Hệ thống vận hành trên cơ sở dữ liệu **Microsoft SQL Server 2022** (`LibraryAnalyticsDB`), lưu trữ các bảng nghiệp vụ cốt lõi (`Sach`, `DocGia`, `MuonTra`) cùng các phân hệ quản lý mở rộng (kỳ nhập bổ sung, đặt trước sách, quá hạn & xử lý vi phạm, kiểm kê & thanh lý tài liệu, thông báo/tin nhắn độc giả) và các tập dữ liệu khởi tạo mẫu trong thư mục `data/`. Thông qua sự kết hợp giữa **Metabase BI** (Docker), **Backend RESTful API & Gemini AI** (Node.js/Express) và giao diện Web **React + Vite**, hệ thống hỗ trợ cán bộ thư viện theo dõi KPI thời gian thực, thao tác mượn/trả/gia hạn/nhập bổ sung/kiểm kê/thanh lý/quản lý độc giả, gửi email thông báo tự động, phục vụ độc giả tại `/reader` và hỏi đáp dữ liệu bằng ngôn ngữ tự nhiên tiếng Việt.
+Hệ thống vận hành trên cơ sở dữ liệu **Microsoft SQL Server 2022** (`LibraryAnalyticsDB`), lưu trữ các bảng nghiệp vụ cốt lõi (`Sach`, `DocGia`, `MuonTra`) cùng các phân hệ quản lý mở rộng (kỳ nhập bổ sung, đặt trước sách, quá hạn & xử lý vi phạm, kiểm kê & thanh lý tài liệu, thông báo/tin nhắn độc giả) và các tập dữ liệu khởi tạo mẫu trong thư mục `data/`. Thông qua sự kết hợp giữa **Metabase BI** (Docker), **Backend RESTful API & Gemini AI** (Node.js/Express) và giao diện Web **React + Vite**, hệ thống hỗ trợ cán bộ thư viện theo dõi KPI thời gian thực, thao tác mượn/trả/gia hạn/nhập bổ sung/kiểm kê/quản lý độc giả, gửi email thông báo tự động, phục vụ độc giả tại `/reader` và hỏi đáp dữ liệu bằng ngôn ngữ tự nhiên tiếng Việt.
 
 ---
 
 ## 🛠️ CÔNG NGHỆ SỬ DỤNG
 
-- **Cơ sở dữ liệu:** Microsoft SQL Server 2022 (T-SQL, các bảng quan hệ PK/FK cốt lõi `Sach`, `DocGia`, `MuonTra` cùng các bảng phân hệ mở rộng như `DotNhapBoSung`, `ChiTietDotNhap`, `DatTruocSach`, `LichSuDatTruoc`, `XuLyQuaHan`, `LichSuXuLyQuaHan`, `DotKiemKe`, `ChiTietKiemKe`, `DeXuatThanhLy`, `ThanhLyTaiLieu`, `ThongBaoThuVien`, `TinNhanThuVien`).
+- **Cơ sở dữ liệu:** Microsoft SQL Server 2022 (T-SQL, các bảng quan hệ PK/FK cốt lõi `Sach`, `DocGia`, `MuonTra` cùng các bảng phân hệ mở rộng như `DotNhapBoSung`, `ChiTietDotNhap`, `DatTruocSach`, `LichSuDatTruoc`, `XuLyQuaHan`, `LichSuXuLyQuaHan`, `DotKiemKe`, `ChiTietKiemKe`, `ThongBaoThuVien`, `TinNhanThuVien`).
 - **Backend, Email & Trợ lý AI:** Node.js, Express.js, `mssql` (Transaction & Parameterized Queries), `nodemailer` (Gmail SMTP), Google Gemini API (`@google/genai` cơ chế Text-to-SQL).
 - **Nền tảng Phân tích & BI:** Metabase BI (triển khai qua Docker Container, kết nối JDBC).
 - **Giao diện Người dùng (Frontend):** React, Vite, React Router DOM, Lucide React, `sessionStorage` auth.
@@ -85,7 +85,7 @@ library-analytics-dashboard/
 │   │   ├── readerPortalRoutes.js   # API cổng độc giả, đặt sách online & thông báo (/api/reader-portal)
 │   │   ├── readerRoutes.js         # API quản lý hồ sơ độc giả & gửi email nhắc hạn (/api/doc-gia)
 │   │   ├── reservationRoutes.js    # API xử lý yêu cầu đặt trước sách (/api/dat-truoc)
-│   │   └── stocktakingRoutes.js    # API kiểm kê & đề xuất/duyệt thanh lý tài liệu (/api/kiem-ke)
+│   │   └── stocktakingRoutes.js    # API kiểm kê sách (/api/kiem-ke)
 │   ├── server.js                   # Điểm khởi chạy chính của Backend
 │   ├── inventory-history.json
 │   ├── .env                        # Biến môi trường
@@ -182,7 +182,7 @@ Hệ thống tích hợp các nhóm chức năng thống kê BI, quản lý nghi
 | Kỳ nhập bổ sung | `/procurement-batches` | Batch Workflow & Stock Sync | Hiển thị những sách đã được thêm vào kho từ trang kho sách, và báo cáo theo kỳ. |
 | Đặt trước sách | `/reservations` | Reservation Workflow | Theo dõi và xử lý các yêu cầu đặt trước sách từ độc giả. |
 | Quá hạn & Xử lý vi phạm | `/overdue-violations` | Overdue & Violation Log | Theo dõi phiếu quá hạn, xử lý vi phạm và lưu lịch sử xử lý (`LichSuXuLyQuaHan`). |
-| Kiểm kê & Thanh lý tài liệu | `/stocktaking-disposal` | Stocktaking & Disposal | Quản lý đợt kiểm kê đối chiếu tồn kho, đề xuất và duyệt thanh lý tài liệu. |
+| Kiểm kê sách | `/stocktaking-disposal` | Stocktaking & Disposal | Quản lý đợt kiểm kê đối chiếu tồn kho. |
 | Trợ lý ảo AI Thư viện | `ChatWidget` | Google Gemini Text-to-SQL | Chuyển câu hỏi tiếng Việt thành truy vấn T-SQL `SELECT` được kiểm duyệt (chặn lệnh ghi/xóa) và trả lời trực tiếp. |
 
 🛠️ CÁC LỆNH QUẢN TRỊ DOCKER
