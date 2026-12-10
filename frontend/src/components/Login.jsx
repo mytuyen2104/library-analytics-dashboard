@@ -21,10 +21,22 @@ export default function Login({ onLoginSuccess }) {
   const [forgotLoading, setForgotLoading] = useState(false);
 
   const finishAdminLogin = (data) => {
-    sessionStorage.setItem('isAdminLoggedIn', 'true');
-    if (data?.role) {
-      sessionStorage.setItem('userRole', String(data.role).toUpperCase());
+    try {
+      localStorage.removeItem('isAdminLoggedIn');
+      sessionStorage.setItem('isAdminLoggedIn', 'true');
+      if (data?.role) {
+        sessionStorage.setItem('adminRole', String(data.role).toUpperCase());
+      }
+      if (!sessionStorage.getItem(READER_SESSION_KEY)) {
+        sessionStorage.setItem(
+          'userRole',
+          data?.role ? String(data.role).toUpperCase() : 'ADMIN'
+        );
+      }
+    } catch {
+      // Bỏ qua lỗi lưu trữ trình duyệt nếu có
     }
+
     if (typeof onLoginSuccess === 'function') {
       onLoginSuccess('admin', data);
     }
@@ -32,11 +44,15 @@ export default function Login({ onLoginSuccess }) {
 
   const finishReaderLogin = (readerData, rawResponse) => {
     try {
-      localStorage.setItem(READER_SESSION_KEY, JSON.stringify(readerData));
+      localStorage.removeItem(READER_SESSION_KEY);
+      sessionStorage.setItem(READER_SESSION_KEY, JSON.stringify(readerData));
+      if (!sessionStorage.getItem('isAdminLoggedIn')) {
+        sessionStorage.setItem('userRole', 'READER');
+      }
     } catch {
       // Bỏ qua lỗi lưu trữ trình duyệt nếu có
     }
-    sessionStorage.setItem('userRole', 'READER');
+
     if (typeof onLoginSuccess === 'function') {
       onLoginSuccess('reader', { ...rawResponse, reader: readerData });
     }

@@ -24,10 +24,13 @@ const headings = {
 
 const hasReaderSession = () => {
   try {
-    const raw = localStorage.getItem(READER_SESSION_KEY);
+    localStorage.removeItem(READER_SESSION_KEY);
+    const raw = sessionStorage.getItem(READER_SESSION_KEY);
     if (!raw) return false;
     const parsed = JSON.parse(raw);
-    return Boolean(parsed && (parsed.MaDocGia || parsed.maDocGia || parsed.Email || parsed.email));
+    return Boolean(
+      parsed && (parsed.MaDocGia || parsed.maDocGia || parsed.Email || parsed.email)
+    );
   } catch {
     return false;
   }
@@ -46,7 +49,6 @@ export default function App() {
 
   const handleLoginSuccess = (role = 'admin') => {
     if (role === 'reader') {
-      setIsAdminLoggedIn(false);
       setIsReaderLoggedIn(true);
       if (!pathname.startsWith('/reader')) {
         navigate('/reader', { replace: true });
@@ -54,21 +56,60 @@ export default function App() {
       return;
     }
 
-    setIsReaderLoggedIn(false);
     setIsAdminLoggedIn(true);
     if (pathname.startsWith('/reader')) {
       navigate('/management', { replace: true });
     }
   };
 
-  const handleLogout = () => {
-    sessionStorage.removeItem('isAdminLoggedIn');
-    sessionStorage.removeItem('userRole');
-    localStorage.removeItem('isAdminLoggedIn');
-    localStorage.removeItem(READER_SESSION_KEY);
-    setIsAdminLoggedIn(false);
+  // Đăng xuất riêng cổng độc giả: không làm mất phiên quản lý nếu admin đang đăng nhập
+  const handleReaderLogout = () => {
+    try {
+      sessionStorage.removeItem(READER_SESSION_KEY);
+      localStorage.removeItem(READER_SESSION_KEY);
+      if (sessionStorage.getItem('isAdminLoggedIn') === 'true') {
+        sessionStorage.setItem(
+          'userRole',
+          sessionStorage.getItem('adminRole') || 'ADMIN'
+        );
+      } else {
+        sessionStorage.removeItem('userRole');
+      }
+    } catch {
+      // Bỏ qua lỗi lưu trữ trình duyệt nếu có
+    }
+
     setIsReaderLoggedIn(false);
-    navigate('/', { replace: true });
+
+    if (sessionStorage.getItem('isAdminLoggedIn') === 'true') {
+      navigate('/management', { replace: true });
+    } else {
+      navigate('/', { replace: true });
+    }
+  };
+
+  // Đăng xuất riêng cổng quản lý: không xóa phiên độc giả nếu đang đăng nhập độc giả
+  const handleAdminLogout = () => {
+    try {
+      sessionStorage.removeItem('isAdminLoggedIn');
+      sessionStorage.removeItem('adminRole');
+      localStorage.removeItem('isAdminLoggedIn');
+      if (sessionStorage.getItem(READER_SESSION_KEY)) {
+        sessionStorage.setItem('userRole', 'READER');
+      } else {
+        sessionStorage.removeItem('userRole');
+      }
+    } catch {
+      // Bỏ qua lỗi lưu trữ trình duyệt nếu có
+    }
+
+    setIsAdminLoggedIn(false);
+
+    if (hasReaderSession()) {
+      navigate('/reader', { replace: true });
+    } else {
+      navigate('/', { replace: true });
+    }
   };
 
   // Chưa đăng nhập bất kỳ vai trò nào -> chỉ hiển thị 1 cổng đăng nhập duy nhất
@@ -76,30 +117,23 @@ export default function App() {
     return <Login onLoginSuccess={handleLoginSuccess} />;
   }
 
-  // Nếu đã đăng nhập bằng tài khoản độc giả -> điều hướng vào cổng độc giả (/reader)
+  // Nếu chỉ đăng nhập bằng tài khoản độc giả (không có phiên admin) -> điều hướng vào cổng độc giả (/reader)
   if (isReaderLoggedIn && !isAdminLoggedIn) {
-    if (!pathname.startsWith('/reader')) {
-      return (
-        <Routes>
-          <Route path="*" element={<ReaderPortal onLogout={handleLogout} />} />
-        </Routes>
-      );
-    }
     return (
       <Routes>
-        <Route path="/reader/*" element={<ReaderPortal onLogout={handleLogout} />} />
-        <Route path="/reader" element={<ReaderPortal onLogout={handleLogout} />} />
-        <Route path="*" element={<ReaderPortal onLogout={handleLogout} />} />
+        <Route path="/reader/*" element={<ReaderPortal onLogout={handleReaderLogout} />} />
+        <Route path="/reader" element={<ReaderPortal onLogout={handleReaderLogout} />} />
+        <Route path="*" element={<ReaderPortal onLogout={handleReaderLogout} />} />
       </Routes>
     );
   }
 
-  // Cho phép quản trị viên mở /reader nếu cần xem thử cổng độc giả
+  // Cho phép quản trị viên mở /reader nếu cần xem thử cổng độc giả (dùng handleReaderLogout để không đá phiên admin)
   if (pathname.startsWith('/reader')) {
     return (
       <Routes>
-        <Route path="/reader/*" element={<ReaderPortal onLogout={handleLogout} />} />
-        <Route path="/reader" element={<ReaderPortal onLogout={handleLogout} />} />
+        <Route path="/reader/*" element={<ReaderPortal onLogout={handleReaderLogout} />} />
+        <Route path="/reader" element={<ReaderPortal onLogout={handleReaderLogout} />} />
       </Routes>
     );
   }
@@ -119,26 +153,26 @@ export default function App() {
   ) {
     return (
       <Routes>
-        <Route path="/" element={<Home onLogout={handleLogout} />} />
-        <Route path="/about" element={<About onLogout={handleLogout} />} />
-        <Route path="/management" element={<Management onLogout={handleLogout} />} />
-        <Route path="/overview" element={<Home onLogout={handleLogout} />} />
-        <Route path="/borrowing" element={<Home onLogout={handleLogout} />} />
-        <Route path="/demand-analysis" element={<Home onLogout={handleLogout} />} />
-        <Route path="/acquisition" element={<Home onLogout={handleLogout} />} />
-        <Route path="/log-details" element={<Home onLogout={handleLogout} />} />
+        <Route path="/" element={<Home onLogout={handleAdminLogout} />} />
+        <Route path="/about" element={<About onLogout={handleAdminLogout} />} />
+        <Route path="/management" element={<Management onLogout={handleAdminLogout} />} />
+        <Route path="/overview" element={<Home onLogout={handleAdminLogout} />} />
+        <Route path="/borrowing" element={<Home onLogout={handleAdminLogout} />} />
+        <Route path="/demand-analysis" element={<Home onLogout={handleAdminLogout} />} />
+        <Route path="/acquisition" element={<Home onLogout={handleAdminLogout} />} />
+        <Route path="/log-details" element={<Home onLogout={handleAdminLogout} />} />
       </Routes>
     );
   }
 
-  // Các trang Dashboard quản trị bên trong (truyền onLogout vào Header)
+  // Các trang Dashboard quản trị bên trong (truyền handleAdminLogout vào Header)
   const [title, subtitle] = headings[pathname] || ['LIBRARY ANALYTICS', ''];
 
   return (
     <div className="app-shell">
       <Sidebar />
       <div className="main-column">
-        <Header title={title} subtitle={subtitle} onLogout={handleLogout} />
+        <Header title={title} subtitle={subtitle} onLogout={handleAdminLogout} />
         <main className="content">
           <Routes>
             <Route path="/loan-management" element={<LoanManagement />} />
