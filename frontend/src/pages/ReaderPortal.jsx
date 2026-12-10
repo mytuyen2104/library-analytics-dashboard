@@ -26,6 +26,29 @@ const QUICK_BOT_PROMPTS = [
 const getSeenMsgKey = (maDocGia) =>
   `library_reader_seen_msg_id_${String(maDocGia || '').trim().toUpperCase()}`;
 
+const readReaderSession = () => {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeReaderSession = (readerData) => {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+    if (readerData) {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(readerData));
+    } else {
+      sessionStorage.removeItem(SESSION_KEY);
+    }
+  } catch {
+    // Bỏ qua lỗi lưu trữ trình duyệt nếu có
+  }
+};
+
 const parseDateSafe = (val) => {
   if (!val) return null;
   const raw = String(val).trim();
@@ -148,14 +171,7 @@ const formatMonthKeyLabel = (monthKey) => {
 };
 
 export default function ReaderPortal({ onLogout }) {
-  const [session, setSession] = useState(() => {
-    try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [session, setSession] = useState(() => readReaderSession());
 
   // Form đăng nhập độc giả
   const [loginMaSvGv, setLoginMaSvGv] = useState('');
@@ -584,7 +600,10 @@ export default function ReaderPortal({ onLogout }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Đăng nhập thất bại.');
 
-      localStorage.setItem(SESSION_KEY, JSON.stringify(data.reader));
+      writeReaderSession(data.reader);
+      if (!sessionStorage.getItem('isAdminLoggedIn')) {
+        sessionStorage.setItem('userRole', 'READER');
+      }
       setSession(data.reader);
       setReaderInfo(data.reader);
       setLoginPassword('');
@@ -644,11 +663,19 @@ export default function ReaderPortal({ onLogout }) {
 
   const confirmLogout = () => {
     setLogoutConfirmOpen(false);
+    const isAdminActive = sessionStorage.getItem('isAdminLoggedIn') === 'true';
+
     try {
-      localStorage.removeItem(SESSION_KEY);
+      writeReaderSession(null);
       sessionStorage.removeItem(READER_TAB_KEY);
-      sessionStorage.removeItem('userRole');
-      sessionStorage.removeItem('isAdminLoggedIn');
+      if (isAdminActive) {
+        sessionStorage.setItem(
+          'userRole',
+          sessionStorage.getItem('adminRole') || 'ADMIN'
+        );
+      } else {
+        sessionStorage.removeItem('userRole');
+      }
     } catch {
       // Bỏ qua lỗi lưu trữ trình duyệt nếu có
     }
@@ -664,10 +691,11 @@ export default function ReaderPortal({ onLogout }) {
 
     if (typeof onLogout === 'function') {
       onLogout();
+    } else if (isAdminActive) {
+      window.location.replace('/management');
+    } else {
+      window.location.replace('/');
     }
-
-    // Đổi '/' thành '/login' nếu trang đăng nhập chung của bạn đang đặt ở '/login'
-    window.location.replace('/');
   };
 
   const handleToggleChat = () => {
@@ -1407,35 +1435,35 @@ export default function ReaderPortal({ onLogout }) {
               className={`reader-tab ${activeTab === 'profile' ? 'is-active' : ''}`}
               onClick={() => setActiveTab('profile')}
             >
-1. Thông tin của bạn
+              1. Thông tin của bạn
             </button>
             <button
               type="button"
               className={`reader-tab ${activeTab === 'books' ? 'is-active' : ''}`}
               onClick={() => setActiveTab('books')}
             >
-2. Sách còn trống ({availableBooks.length})
+              2. Sách còn trống ({availableBooks.length})
             </button>
             <button
               type="button"
               className={`reader-tab ${activeTab === 'loans' ? 'is-active' : ''}`}
               onClick={() => setActiveTab('loans')}
             >
-3. Sách đang &amp; đã mượn ({loans.length})
+              3. Sách đang &amp; đã mượn ({loans.length})
             </button>
             <button
               type="button"
               className={`reader-tab ${activeTab === 'online' ? 'is-active' : ''}`}
               onClick={() => setActiveTab('online')}
             >
-4. Đặt mượn online ({reservations.length})
+              4. Đặt mượn online ({reservations.length})
             </button>
             <button
               type="button"
               className={`reader-tab ${activeTab === 'rules' ? 'is-active' : ''}`}
               onClick={() => setActiveTab('rules')}
             >
-5. Hướng dẫn &amp; nội quy
+              5. Hướng dẫn &amp; nội quy
             </button>
           </nav>
 
@@ -1866,7 +1894,7 @@ export default function ReaderPortal({ onLogout }) {
                     }}
                   >
                     <h3 style={{ margin: '0 0 8px', fontSize: 16, color: '#085750' }}>
-1. Cách mượn sách &amp; gia hạn cho bạn đọc
+                      1. Cách mượn sách &amp; gia hạn cho bạn đọc
                     </h3>
                     <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7, color: '#1e293b' }}>
                       <li>
@@ -1897,7 +1925,7 @@ export default function ReaderPortal({ onLogout }) {
                     }}
                   >
                     <h3 style={{ margin: '0 0 8px', fontSize: 16, color: '#991b1b' }}>
-2. Phí phạt khi trả sách trễ hạn
+                      2. Phí phạt khi trả sách trễ hạn
                     </h3>
                     <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7, color: '#1e293b' }}>
                       <li>
