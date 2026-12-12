@@ -7,7 +7,6 @@
   margin-left: 10px;
   margin-right: 10px;
 
-
   /* Cách phía trên của thẻ cha 10px */
   margin-top: 10px;
 
@@ -24,8 +23,6 @@
   display: flex;
   flex-direction: column;
   gap: 28px;
-
-  /* background: #F0F7F6; */
 }
 
 /* =================================
@@ -60,14 +57,12 @@
   margin: 0;
 }
 
-
 /* =================================
    FRAME 02: NUMBER
 ================================= */
 
 .overview-number {
   width: calc(100% - 20px);
-
   box-sizing: border-box;
   align-self: center;
 
@@ -90,11 +85,9 @@
   box-sizing: border-box;
   border-left: 10px solid #007F82;
   padding-left: 7px;
-
   padding-top: 5px;
   padding-bottom: 5px;
 }
-
 
 .number-text h2 {
   font-family: 'Roboto', sans-serif;
@@ -103,40 +96,35 @@
   margin: 9px;
 }
 
-
 /* Number Content */
-.number-item {
-  background: #ffffff;
-  /* color: #1E293B; */
-  border-radius: 12px;
-
-  /* box-shadow: -2 4px 15px rgba(0, 0, 0, 0.25); */
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-
-}
-
 .number-content {
   width: 100%;
   box-sizing: border-box;
-
-  padding: 10px 10px 10px 10px;
-
+  padding: 12px;
 
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
 }
 
 .number-item {
   min-width: 0;
+  width: 100%;
   box-sizing: border-box;
+  background: #ffffff;
   border-radius: 12px;
   box-shadow: -4px 4px 10px rgba(0, 0, 0, 0.25);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
 }
 
+.number-item iframe {
+  width: 100% !important;
+  max-width: 100%;
+}
 
 /* =================================
    FRAME 03: CHART
@@ -146,27 +134,21 @@
   background: #ffffff;
   width: calc(100% - 20px);
   align-self: center;
-
   box-sizing: border-box;
-  /* box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15); */
   border-radius: 10px;
 }
 
 .overview-tag {
-
   border-radius: 12px;
   box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.25);
-
 }
 
 /* Chart Text */
-
 .chart-text {
   width: 100%;
   box-sizing: border-box;
   border-left: 10px solid #007F82;
   padding-left: 7px;
-
   padding-top: 5px;
   padding-bottom: 5px;
 }
@@ -178,14 +160,11 @@
   margin: 9px;
 }
 
-
 /* Chart Content */
-
 .chart-content {
   width: 100%;
   box-sizing: border-box;
-
-  padding: 10px 10px 10px 10px;
+  padding: 10px;
 
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -228,7 +207,6 @@
 }
 
 /* Metabase Frame */
-
 .chart-item-frame {
   width: 100%;
   min-height: 350px;
@@ -244,4 +222,30 @@
 .chart-item a {
   display: inline-block;
   padding: 20px;
+}
+
+/* =================================
+   RESPONSIVE
+================================= */
+@media (max-width: 1200px) {
+  .number-content {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .overview-heading {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .chart-content {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .number-content {
+    grid-template-columns: 1fr;
+  }
 }

@@ -158,7 +158,6 @@ export default function Home({ onLogout }) {
         <section className="home-text">
           <div className="home-main-text">
             <span className="home-campus-pill">
-              UTH • Trung tâm Thông tin – Thư viện
             </span>
 
             <h1>
