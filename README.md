@@ -1,7 +1,7 @@
 # 📊 Library Analytics Dashboard — Nhóm 4 (UTH)
 
 > **Đồ án Học kỳ Doanh nghiệp (HKDN)**  
-> **Đơn vị:** Trung tâm Thông tin – Thư viện, Trường Đại học Giao thông vận tải TP. Hồ Chí Minh (UTH)  
+> **Đơn vị:** Nhóm 4
 > **Quản lý dự án & Mã nguồn:** Jira Scrum & Git/GitHub  
 > **Cổng truy cập trực tuyến:** `https://uth.dashboardg4.click`
 
@@ -9,7 +9,7 @@
 
 ## 📖 GIỚI THIỆU DỰ ÁN
 
-Dự án **UTH Library Analytics Dashboard** được xây dựng nhằm số hóa nghiệp vụ quản trị thư viện và cổng tra cứu/đặt sách cho độc giả kết hợp phân tích dữ liệu trực quan cho **Trung tâm Thông tin – Thư viện UTH**.
+Dự án **UTH Library Analytics Dashboard** được xây dựng nhằm số hóa nghiệp vụ quản trị thư viện và cổng tra cứu/đặt sách cho độc giả kết hợp phân tích dữ liệu trực quan.
 
 Hệ thống vận hành trên cơ sở dữ liệu **Microsoft SQL Server 2022** (`LibraryAnalyticsDB`), lưu trữ các bảng nghiệp vụ cốt lõi (`Sach`, `DocGia`, `MuonTra`) cùng các phân hệ quản lý mở rộng (kỳ nhập bổ sung, đặt trước sách, quá hạn & xử lý vi phạm, kiểm kê & thanh lý tài liệu, thông báo/tin nhắn độc giả) và các tập dữ liệu khởi tạo mẫu trong thư mục `data/`. Thông qua sự kết hợp giữa **Metabase BI** (Docker), **Backend RESTful API & Gemini AI** (Node.js/Express) và giao diện Web **React + Vite**, hệ thống hỗ trợ cán bộ thư viện theo dõi KPI thời gian thực, thao tác mượn/trả/gia hạn/nhập bổ sung/kiểm kê/quản lý độc giả, gửi email thông báo tự động, phục vụ độc giả tại `/reader` và hỏi đáp dữ liệu bằng ngôn ngữ tự nhiên tiếng Việt.
 
@@ -117,7 +117,8 @@ Trước khi chạy hệ thống (trên máy cục bộ hoặc máy chủ), cầ
 
 Docker: Đang hoạt động để chạy Metabase và/hoặc các dịch vụ đóng gói container.
 
-Microsoft SQL Server: Đã khởi tạo LibraryAnalyticsDB, chạy script từ thư mục database/ (database/schema_full.sql hoặc database/schema.sql) và đồng bộ dữ liệu phù hợp với môi trường.
+Microsoft SQL Server: Đã khởi tạo LibraryAnalyticsDB, chạy script từ thư mục database/ (database/schema_full.sql
+) và đồng bộ dữ liệu phù hợp với môi trường.
 
 Cấu hình mạng SQL Server: Bật giao thức TCP/IP (cổng 1433) và chế độ xác thực phù hợp.
 
