@@ -1099,7 +1099,7 @@ export default function ReaderPortal({ onLogout }) {
                 <img src={logoUlm} alt="Logo ULM" className="reader-logo-img" />
               </div>
               <div>
-                <div className="reader-brand">GÓC ĐỘC GIẢ THƯ VIỆN • UTH</div>
+                <div className="reader-brand">GÓC ĐỘC GIẢ THƯ VIỆN</div>
                 <h1 className="reader-welcome">
                   Xin chào, {readerInfo?.HoTen || readerInfo?.MaDocGia} ({readerInfo?.MaDocGia})
                 </h1>

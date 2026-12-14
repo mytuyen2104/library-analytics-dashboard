@@ -167,7 +167,7 @@ export default function Home({ onLogout }) {
             </h1>
 
             <p>
-              Số hóa nghiệp vụ mượn trả, quản lý kho sách – độc giả và trực quan hóa dữ liệu thư viện UTH, tích hợp gợi ý bổ sung tài liệu và hỏi đáp AI thông minh
+              Số hóa nghiệp vụ mượn trả, quản lý kho sách – độc giả và trực quan hóa dữ liệu thư viện, tích hợp gợi ý bổ sung tài liệu và hỏi đáp AI thông minh
             </p>
           </div>
         </section>
