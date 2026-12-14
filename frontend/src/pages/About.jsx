@@ -288,13 +288,12 @@ export default function About({ onLogout }) {
             <div className="hero-glass-box hero-glass-box--split">
               <div className="hero-glass-main">
                 <h1 className="hero-title hero-title--light">
-                  Thư viện <span className="gradient-text--light">UTH</span> &amp; Không gian Học liệu Số
+                  Nền tảng Quản trị &amp; Phân tích Thư viện Thông minh UTH
                 </h1>
 
                 <p className="hero-subtitle hero-subtitle--light">
-                  Chào mừng đến với <strong>Trường Đại học Giao thông vận tải TP. Hồ Chí Minh (UTH)</strong> và{' '}
-                  <strong>Trung tâm Thông tin – Thư viện UTH</strong> — nơi kết nối nguồn sách chuyên ngành,
-                  tài nguyên học tập và hệ thống quản lý, phân tích thư viện phục vụ giảng dạy, học tập và nghiên cứu.
+                  Chào mừng đến với <strong>UTH Library Analytics Dashboard — giải pháp hỗ trợ Trung tâm Thông tin – Thư viện</strong>{' '}
+                  trong quản lý nghiệp vụ sách và độc giả, tra cứu – đặt mượn trực tuyến, trực quan hóa dữ liệu BI và hỏi đáp thông minh phục vụ giảng dạy, học tập và nghiên cứu.
                 </p>
 
                 <div className="hero-buttons">
