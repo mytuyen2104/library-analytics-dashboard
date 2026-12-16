@@ -5,8 +5,39 @@ const {
   readInventoryHistory,
   appendInventoryHistory,
   writeInventoryHistory,
-  generateNextId,
 } = require('../utils/helpers');
+
+// Tìm mã số nhỏ nhất chưa sử dụng theo tiền tố (ví dụ S0001..S0005, xóa S0003 -> trả về S0003)
+async function getNextAvailableBookCode(executor, prefix = 'S', padLength = 4) {
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^${escapedPrefix}(\\d+)$`, 'i');
+
+  const res = await executor
+    .request()
+    .input('prefixLike', sql.VarChar(20), `${prefix}%`)
+    .query(`
+      SELECT MaSach
+      FROM dbo.Sach
+      WHERE MaSach LIKE @prefixLike
+    `);
+
+  const usedNumbers = new Set(
+    res.recordset
+      .map((row) => String(row.MaSach || '').trim())
+      .map((code) => {
+        const match = pattern.exec(code);
+        return match ? parseInt(match[1], 10) : null;
+      })
+      .filter((num) => num !== null && num > 0)
+  );
+
+  let nextNumber = 1;
+  while (usedNumbers.has(nextNumber)) {
+    nextNumber += 1;
+  }
+
+  return `${prefix}${String(nextNumber).padStart(padLength, '0')}`;
+}
 
 // Lấy lịch sử thêm / nhập kho sách
 router.get('/lich-su', (req, res) => {
@@ -18,7 +49,8 @@ router.get('/', async (req, res) => {
   try {
     const { search = '' } = req.query;
     const pool = await getPool();
-    const result = await pool.request()
+    const result = await pool
+      .request()
       .input('search', sql.NVarChar, `%${search}%`)
       .query(`
         SELECT MaSach, TenSach, TacGia, TheLoai, SoBanHienCo, NamXuatBan
@@ -39,7 +71,8 @@ router.get('/:maSach/chi-tiet-kho', async (req, res) => {
     const pool = await getPool();
 
     // 1. Lấy thông tin đầu sách hiện tại
-    const bookRes = await pool.request()
+    const bookRes = await pool
+      .request()
       .input('MaSach', sql.VarChar(10), maSach)
       .query(`
         SELECT MaSach, TenSach, TacGia, TheLoai, SoBanHienCo, NamXuatBan
@@ -52,7 +85,8 @@ router.get('/:maSach/chi-tiet-kho', async (req, res) => {
     }
 
     // 2. Lấy danh sách các cuốn sách này đang được mượn (chưa trả / quá hạn)
-    const loansRes = await pool.request()
+    const loansRes = await pool
+      .request()
       .input('MaSach', sql.VarChar(10), maSach)
       .query(`
         SELECT 
@@ -93,8 +127,9 @@ router.get('/:maSach/chi-tiet-kho', async (req, res) => {
   }
 });
 
-// Thêm đầu sách mới vào kho (chặn trùng Tên sách + Tác giả + Năm XB)
+// Thêm đầu sách mới vào kho (chặn trùng Tên sách + Tác giả + Năm XB, ưu tiên lấp mã Sxxxx trống)
 router.post('/', async (req, res) => {
+  let transaction;
   try {
     const { MaSach, TenSach, TacGia, TheLoai, SoBanHienCo, NamXuatBan } = req.body;
     const pool = await getPool();
@@ -102,12 +137,17 @@ router.post('/', async (req, res) => {
     const cleanTenSach = (TenSach || '').trim();
     const cleanTacGia = (TacGia || '').trim();
     const cleanNamXB = NamXuatBan ? Number(NamXuatBan) : null;
+    const cleanSoBan = Number(SoBanHienCo ?? 0);
 
     if (!cleanTenSach) {
       return res.status(400).json({ error: 'Vui lòng nhập tên sách!' });
     }
+    if (Number.isNaN(cleanSoBan) || cleanSoBan < 0) {
+      return res.status(400).json({ error: 'Số lượng sách không hợp lệ!' });
+    }
 
-    const existingBooks = await pool.request()
+    const existingBooks = await pool
+      .request()
       .input('TenSach', sql.NVarChar(255), cleanTenSach)
       .query(`
         SELECT MaSach, TenSach, TacGia, NamXuatBan, SoBanHienCo
@@ -130,19 +170,35 @@ router.post('/', async (req, res) => {
       });
     }
 
-    const finalMaSach = MaSach?.trim() || (await generateNextId(pool, 'Sach', 'MaSach', 'S'));
+    transaction = new sql.Transaction(pool);
+    await transaction.begin();
 
-    await pool.request()
+    const requestedCode = MaSach?.trim();
+    if (requestedCode) {
+      const existedCode = await new sql.Request(transaction)
+        .input('MaSach', sql.VarChar(10), requestedCode)
+        .query(`SELECT MaSach FROM dbo.Sach WHERE MaSach = @MaSach`);
+      if (existedCode.recordset.length > 0) {
+        await transaction.rollback();
+        return res.status(400).json({ error: `Mã sách ${requestedCode} đã tồn tại!` });
+      }
+    }
+
+    const finalMaSach = requestedCode || (await getNextAvailableBookCode(transaction, 'S', 4));
+
+    await new sql.Request(transaction)
       .input('MaSach', sql.VarChar(10), finalMaSach)
       .input('TenSach', sql.NVarChar(255), cleanTenSach)
       .input('TacGia', sql.NVarChar(150), cleanTacGia || null)
       .input('TheLoai', sql.NVarChar(100), TheLoai)
-      .input('SoBanHienCo', sql.Int, Number(SoBanHienCo))
+      .input('SoBanHienCo', sql.Int, cleanSoBan)
       .input('NamXuatBan', sql.Int, cleanNamXB)
       .query(`
         INSERT INTO dbo.Sach (MaSach, TenSach, TacGia, TheLoai, SoBanHienCo, NamXuatBan)
         VALUES (@MaSach, @TenSach, @TacGia, @TheLoai, @SoBanHienCo, @NamXuatBan)
       `);
+
+    await transaction.commit();
 
     appendInventoryHistory({
       id: Date.now(),
@@ -150,12 +206,17 @@ router.post('/', async (req, res) => {
       loaiHanhDong: 'Thêm đầu sách mới',
       maSach: finalMaSach,
       tenSach: cleanTenSach,
-      soLuongThem: Number(SoBanHienCo),
-      tonSauNhap: Number(SoBanHienCo),
+      soLuongThem: cleanSoBan,
+      tonSauNhap: cleanSoBan,
     });
 
     res.json({ message: 'Thêm sách mới vào kho thành công!', MaSach: finalMaSach });
   } catch (err) {
+    if (transaction) {
+      try {
+        await transaction.rollback();
+      } catch (_) {}
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -167,7 +228,8 @@ router.put('/:maSach/nhap-kho', async (req, res) => {
     const { soLuongThem } = req.body;
     const pool = await getPool();
 
-    await pool.request()
+    await pool
+      .request()
       .input('MaSach', sql.VarChar(10), maSach)
       .input('SoLuongThem', sql.Int, Number(soLuongThem))
       .query(`
@@ -176,7 +238,8 @@ router.put('/:maSach/nhap-kho', async (req, res) => {
         WHERE MaSach = @MaSach
       `);
 
-    const infoRes = await pool.request()
+    const infoRes = await pool
+      .request()
       .input('MaSach', sql.VarChar(10), maSach)
       .query(`SELECT TenSach, SoBanHienCo FROM dbo.Sach WHERE MaSach = @MaSach`);
 
@@ -223,7 +286,8 @@ router.put('/:maSach', async (req, res) => {
       return res.status(400).json({ error: 'Năm xuất bản không hợp lệ!' });
     }
 
-    const checkBook = await pool.request()
+    const checkBook = await pool
+      .request()
       .input('MaSach', sql.VarChar(10), maSach)
       .query(`SELECT MaSach FROM dbo.Sach WHERE MaSach = @MaSach`);
 
@@ -231,7 +295,8 @@ router.put('/:maSach', async (req, res) => {
       return res.status(404).json({ error: `Không tìm thấy đầu sách có mã ${maSach}!` });
     }
 
-    await pool.request()
+    await pool
+      .request()
       .input('MaSach', sql.VarChar(10), maSach)
       .input('TenSach', sql.NVarChar(255), cleanTenSach)
       .input('TacGia', sql.NVarChar(150), cleanTacGia || null)
@@ -280,7 +345,8 @@ router.delete('/:maSach', async (req, res) => {
     const { maSach } = req.params;
     const pool = await getPool();
 
-    const checkLoans = await pool.request()
+    const checkLoans = await pool
+      .request()
       .input('MaSach', sql.VarChar(10), maSach)
       .query(`SELECT COUNT(*) AS TongMuon FROM dbo.MuonTra WHERE MaSach = @MaSach`);
 
@@ -291,7 +357,8 @@ router.delete('/:maSach', async (req, res) => {
       });
     }
 
-    await pool.request()
+    await pool
+      .request()
       .input('MaSach', sql.VarChar(10), maSach)
       .query(`DELETE FROM dbo.Sach WHERE MaSach = @MaSach`);
 
