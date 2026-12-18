@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import '../styles/ProcurementBatchesPage.css';
 
 const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -124,6 +124,8 @@ export default function ProcurementBatchesPage() {
   const [expandedBatches, setExpandedBatches] = useState({});
   const [tenDot, setTenDot] = useState(() => getInitialPeriodName());
   const [feedback, setFeedback] = useState({ type: '', text: '' });
+  const [showDownloadMenu, setShowDownloadMenu] = useState(false);
+  const downloadMenuRef = useRef(null);
 
   const getItemKey = (b, idx = 0) =>
     String(b.Id ?? `${getBatchGroupKey(b)}::${b.MaSach || 'ITEM'}::${idx}`);
@@ -164,6 +166,16 @@ export default function ProcurementBatchesPage() {
   useEffect(() => {
     saveActivePeriodMeta(tenDot);
   }, [tenDot]);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(e.target)) {
+        setShowDownloadMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const groupedBatches = React.useMemo(() => {
     const map = new Map();
@@ -249,6 +261,7 @@ export default function ProcurementBatchesPage() {
       headers,
       ...bodyRows,
     ]);
+    setShowDownloadMenu(false);
   };
 
   const handleDownloadExcel = (targetBatchName = null) => {
@@ -261,6 +274,7 @@ export default function ProcurementBatchesPage() {
       headers,
       bodyRows
     );
+    setShowDownloadMenu(false);
   };
 
   return (
@@ -313,23 +327,67 @@ export default function ProcurementBatchesPage() {
         <h3 className="proc-section-title" style={{ margin: 0 }}>
           Danh sách các kỳ nhập sách
         </h3>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+
+        <div ref={downloadMenuRef} style={{ position: 'relative' }}>
           <button
             type="button"
-            onClick={() => handleDownloadCsv()}
+            onClick={() => setShowDownloadMenu((prev) => !prev)}
             disabled={!groupedBatches.length}
             className="proc-btn-download"
           >
-            ↓ Tải tất cả kỳ (.CSV)
+            ↓ Tải tất cả kỳ ▾
           </button>
-          <button
-            type="button"
-            onClick={() => handleDownloadExcel()}
-            disabled={!groupedBatches.length}
-            className="proc-btn-download"
-          >
-            ↓ Tải tất cả kỳ (.XLS)
-          </button>
+
+          {showDownloadMenu && (
+            <div
+              style={{
+                position: 'absolute',
+                right: 0,
+                top: 'calc(100% + 6px)',
+                background: '#fff',
+                border: '1px solid #cbd5e1',
+                borderRadius: 8,
+                boxShadow: '0 8px 20px rgba(15, 23, 42, 0.12)',
+                minWidth: 180,
+                zIndex: 20,
+                overflow: 'hidden',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => handleDownloadExcel()}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  textAlign: 'left',
+                  padding: '10px 14px',
+                  background: 'transparent',
+                  border: 'none',
+                  borderBottom: '1px solid #f1f5f9',
+                  cursor: 'pointer',
+                  fontSize: 14,
+                }}
+              >
+                Tải file Excel (.XLS)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadCsv()}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  textAlign: 'left',
+                  padding: '10px 14px',
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 14,
+                }}
+              >
+                Tải file CSV (.CSV)
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -374,13 +432,15 @@ export default function ProcurementBatchesPage() {
                           >
                             {isOpen ? 'Thu gọn' : 'Mở kỳ'}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadExcel(grp.batchName)}
-                            className="proc-btn-mini"
-                          >
-                            Tải kỳ
-                          </button>
+                          {isOpen && (
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadExcel(grp.batchName)}
+                              className="proc-btn-mini"
+                            >
+                              Tải kỳ
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleDeleteBatchGroup(grp)}
